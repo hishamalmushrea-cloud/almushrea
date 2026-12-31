@@ -164,13 +164,15 @@ class DynamicRuntime(
             }
             when (action.kind) {
                 "set" -> {
-                    val key = action.argString("key") ?: run { noteFault(effects, "set without key"); continue }
+                    val key = action.argString("key")
+                    if (key == null) { noteFault(effects, "set without key"); continue }
                     val v = resolve(action.args["value"], exec)
                     state[key] = v; exec.mutated = true
                     effects.add(Effect.StateChanged(key, v))
                 }
                 "append" -> {
-                    val key = action.argString("key") ?: run { noteFault(effects, "append without key"); continue }
+                    val key = action.argString("key")
+                    if (key == null) { noteFault(effects, "append without key"); continue }
                     val v = resolve(action.args["value"], exec)
                     val cur = state[key]
                     val next: JsonValue = when (cur) {
@@ -183,12 +185,14 @@ class DynamicRuntime(
                     effects.add(Effect.StateChanged(key, next))
                 }
                 "clear" -> {
-                    val key = action.argString("key") ?: run { noteFault(effects, "clear without key"); continue }
+                    val key = action.argString("key")
+                    if (key == null) { noteFault(effects, "clear without key"); continue }
                     state.remove(key); exec.mutated = true
                     effects.add(Effect.StateChanged(key, JsonNullValue))
                 }
                 "increment" -> {
-                    val key = action.argString("key") ?: run { noteFault(effects, "increment without key"); continue }
+                    val key = action.argString("key")
+                    if (key == null) { noteFault(effects, "increment without key"); continue }
                     val by = (action.args["by"] as? JsonNumber)?.toDoubleOrNull() ?: 1.0
                     val cur = (state[key] as? JsonNumber)?.toDoubleOrNull() ?: 0.0
                     val nv = JsonNumber(formatNumber(cur + by))
@@ -200,7 +204,8 @@ class DynamicRuntime(
                     effects.add(Effect.Toast(t))
                 }
                 "navigate" -> {
-                    val s = action.argString("screen") ?: run { noteFault(effects, "navigate without screen"); continue }
+                    val s = action.argString("screen")
+                    if (s == null) { noteFault(effects, "navigate without screen"); continue }
                     currentScreen = s
                     effects.add(Effect.Navigate(s))
                 }
@@ -211,7 +216,8 @@ class DynamicRuntime(
                     effects.add(Effect.OpenUrl(u))
                 }
                 "tool" -> {
-                    val n = action.argString("name") ?: run { noteFault(effects, "tool without name"); continue }
+                    val n = action.argString("name")
+                    if (n == null) { noteFault(effects, "tool without name"); continue }
                     if (inTool != null) { noteFault(effects, "tool scripts may not call other tools"); continue }
                     val argObj = action.args["args"]?.asObjectOrNull() ?: emptyMap()
                     val resolvedArgs = argObj.entries.associate { (k, v) -> k to resolve(v, exec).toPlainString() }
@@ -220,7 +226,8 @@ class DynamicRuntime(
                 }
                 "host" -> {
                     if (inTool == null) { noteFault(effects, "host action outside a tool script"); continue }
-                    val prim = action.argString("name") ?: run { noteFault(effects, "host without name"); continue }
+                    val prim = action.argString("name")
+                    if (prim == null) { noteFault(effects, "host without name"); continue }
                     // Defense in depth: primitive permission must equal the tool's declared permission.
                     if (com.almushrea.selfdev.model.HOST_PRIMITIVES[prim] != inTool.permission) {
                         noteFault(effects, "host primitive '$prim' exceeds tool '${inTool.name}' permission '${inTool.permission}'")
