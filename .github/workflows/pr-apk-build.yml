@@ -37,17 +37,54 @@ jobs:
           ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug 2>&1 | tee /tmp/gradle.log
         env:
           GITHUB_CLIENT_ID: ${{ vars.AND_CODE_GITHUB_CLIENT_ID }}
-      # Deliberate deviation from upstream: surface the gradle failure in the job
-      # summary (visible via the check-runs API) instead of only in the run log.
+      # Deliberate deviation from upstream: post gradle failure diagnostics as a PR
+      # comment (readable via the API) instead of only in the run log.
       - if: failure()
-        name: Surface gradle errors in job summary
+        name: Collect gradle diagnostics
         run: |
           {
             echo '## Gradle failure diagnostics'
+            echo '### Error lines'
             echo '```'
             grep -E "^e: |error:|FAILED|What went wrong|Execution failed for task|Caused by:" -A4 /tmp/gradle.log | head -160
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo '### Log tail'
+            echo '```'
+            tail -60 /tmp/gradle.log
+            echo '```'
+          } > /tmp/diag.md || true
+      - if: failure()
+        name: Post gradle diagnostics on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const diag = fs.readFileSync('/tmp/diag.md', 'utf8');
+            const marker = '<!-- and-code-gradle-diagnostics -->';
+            const body = marker + '\n' + diag.slice(0, 60000);
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            let prNumber = context.payload.pull_request?.number;
+            if (!prNumber) {
+              const branch = context.ref.replace(/^refs\/heads\//, '');
+              const { data: prs } = await github.rest.pulls.list({
+                owner, repo, head: `${owner}:${branch}`, state: 'all', per_page: 1,
+              });
+              prNumber = prs[0]?.number;
+            }
+            if (!prNumber) {
+              core.info('No associated pull request found; skipping diagnostics comment.');
+              return;
+            }
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: prNumber, per_page: 100,
+            });
+            const existing = comments.find((c) => c.user?.type === 'Bot' && c.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+            }
       - id: upload-apk
         uses: actions/upload-artifact@v4
         with:
