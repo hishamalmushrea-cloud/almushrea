@@ -2396,7 +2396,7 @@ fun AndCodeApp(
                                             SelfDevViewModel(
                                                 store = app.selfDevStore,
                                                 isToolsEnabled = { app.preferences.state.value.selfDevToolsEnabled },
-                                                setToolsEnabled = app.preferences::setSelfDevToolsEnabled,
+                                                setToolsEnabledPref = app.preferences::setSelfDevToolsEnabled,
                                             )
                                         },
                                 )

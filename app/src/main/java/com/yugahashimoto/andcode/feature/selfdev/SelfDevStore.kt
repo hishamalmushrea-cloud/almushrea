@@ -79,10 +79,11 @@ class SelfDevStore(context: Context) {
                 val id = obj.str("id") ?: continue
                 if (registry.feature(id) != null) continue
                 val outcome = registry.installFromJson(json, actor = "seed")
-                if (outcome.ok && outcome.pkg != null) {
+                val pkg = outcome.pkg
+                if (outcome.ok && pkg != null) {
                     registry.activate(
-                        id, outcome.pkg.versionRaw, actor = "seed",
-                        approvedPermissions = outcome.pkg.permissions
+                        id, pkg.versionRaw, actor = "seed",
+                        approvedPermissions = pkg.permissions
                     )
                 }
             }
