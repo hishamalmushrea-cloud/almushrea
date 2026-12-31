@@ -32,9 +32,22 @@ jobs:
             build/generated/runtime-jni
           key: and-code-runtime-${{ runner.os }}-${{ hashFiles('runtime_tools/termux_assets.lock.json', 'runtime_tools/termux_assets.py', 'scripts/prepare_android_runtime_*.py') }}
       # See release.yml for why this is AND_CODE_-prefixed rather than GITHUB_CLIENT_ID directly.
-      - run: ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug
+      - run: |
+          set -o pipefail
+          ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug 2>&1 | tee /tmp/gradle.log
         env:
           GITHUB_CLIENT_ID: ${{ vars.AND_CODE_GITHUB_CLIENT_ID }}
+      # Deliberate deviation from upstream: surface the gradle failure in the job
+      # summary (visible via the check-runs API) instead of only in the run log.
+      - if: failure()
+        name: Surface gradle errors in job summary
+        run: |
+          {
+            echo '## Gradle failure diagnostics'
+            echo '```'
+            grep -E "^e: |error:|FAILED|What went wrong|Execution failed for task|Caused by:" -A4 /tmp/gradle.log | head -160
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - id: upload-apk
         uses: actions/upload-artifact@v4
         with:
