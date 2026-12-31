@@ -1,0 +1,338 @@
+{
+  "id": "file-manager-lite",
+  "name": "File Manager Lite",
+  "version": "1.0.0",
+  "coreApi": ">=1.0.0,<2.0.0",
+  "description": "Advanced file manager: list, search/filter, sort, copy, move, delete and read files inside the confined workspace.",
+  "permissions": [
+    "ui.render",
+    "files.list:workspace",
+    "files.read:workspace",
+    "files.write:workspace",
+    "state.persist"
+  ],
+  "tools": [
+    {
+      "name": "files.list",
+      "description": "List workspace files (path, filter, sort=asc|desc) into state 'entries'",
+      "permission": "files.list:workspace",
+      "script": [
+        {
+          "do": "host",
+          "name": "files.list",
+          "args": {
+            "path": {
+              "$arg": "path"
+            },
+            "filter": {
+              "$arg": "filter"
+            },
+            "sort": {
+              "$arg": "sort"
+            }
+          },
+          "into": "entries"
+        },
+        {
+          "do": "set",
+          "key": "result",
+          "value": {
+            "$state": "entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "files.read",
+      "description": "Read a workspace file into state 'fileContent'",
+      "permission": "files.read:workspace",
+      "script": [
+        {
+          "do": "host",
+          "name": "files.read",
+          "args": {
+            "path": {
+              "$arg": "path"
+            }
+          },
+          "into": "fileContent"
+        },
+        {
+          "do": "set",
+          "key": "result",
+          "value": {
+            "$state": "fileContent"
+          }
+        }
+      ]
+    },
+    {
+      "name": "files.copy",
+      "description": "Copy a workspace file (from -> to)",
+      "permission": "files.write:workspace",
+      "script": [
+        {
+          "do": "host",
+          "name": "files.copy",
+          "args": {
+            "from": {
+              "$arg": "from"
+            },
+            "to": {
+              "$arg": "to"
+            }
+          },
+          "into": "copyResult"
+        },
+        {
+          "do": "set",
+          "key": "result",
+          "value": {
+            "$state": "copyResult"
+          }
+        }
+      ]
+    },
+    {
+      "name": "files.move",
+      "description": "Move/rename a workspace file (from -> to)",
+      "permission": "files.write:workspace",
+      "script": [
+        {
+          "do": "host",
+          "name": "files.move",
+          "args": {
+            "from": {
+              "$arg": "from"
+            },
+            "to": {
+              "$arg": "to"
+            }
+          },
+          "into": "moveResult"
+        },
+        {
+          "do": "set",
+          "key": "result",
+          "value": {
+            "$state": "moveResult"
+          }
+        }
+      ]
+    },
+    {
+      "name": "files.delete",
+      "description": "Delete a workspace file by path",
+      "permission": "files.write:workspace",
+      "script": [
+        {
+          "do": "host",
+          "name": "files.delete",
+          "args": {
+            "path": {
+              "$arg": "path"
+            }
+          },
+          "into": "deleteResult"
+        },
+        {
+          "do": "set",
+          "key": "result",
+          "value": {
+            "$state": "deleteResult"
+          }
+        }
+      ]
+    }
+  ],
+  "initialState": {
+    "entries": [],
+    "fileContent": "",
+    "copyResult": "",
+    "moveResult": "",
+    "deleteResult": ""
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "text": "File Manager Lite",
+        "props": {
+          "size": "title",
+          "bold": true
+        }
+      },
+      {
+        "type": "text",
+        "text": "Search, sort, copy, move, read and delete — confined to the app workspace."
+      },
+      {
+        "type": "searchField",
+        "id": "query",
+        "props": {
+          "hint": "Filter by name..."
+        }
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "List",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "files.list",
+                "args": {
+                  "path": "",
+                  "sort": "asc"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "Search",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "files.list",
+                "args": {
+                  "path": "",
+                  "filter": {
+                    "$input": "query"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "Sort ↓",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "files.list",
+                "args": {
+                  "path": "",
+                  "sort": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "id": "entriesList",
+        "props": {
+          "itemsState": "entries",
+          "emptyText": "No files yet — tap List."
+        }
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "textField",
+        "id": "from",
+        "props": {
+          "hint": "From (e.g. inbox/hello.txt)"
+        }
+      },
+      {
+        "type": "textField",
+        "id": "to",
+        "props": {
+          "hint": "To (e.g. archive/hello.txt)"
+        }
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "Copy",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "files.copy",
+                "args": {
+                  "from": {
+                    "$input": "from"
+                  },
+                  "to": {
+                    "$input": "to"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "Move",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "files.move",
+                "args": {
+                  "from": {
+                    "$input": "from"
+                  },
+                  "to": {
+                    "$input": "to"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "Delete",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "files.delete",
+                "args": {
+                  "path": {
+                    "$input": "from"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "textField",
+        "id": "readPath",
+        "props": {
+          "hint": "Path to read"
+        }
+      },
+      {
+        "type": "button",
+        "text": "Read",
+        "onClick": [
+          {
+            "do": "tool",
+            "name": "files.read",
+            "args": {
+              "path": {
+                "$input": "readPath"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "props": {
+          "bindState": "fileContent"
+        }
+      }
+    ]
+  },
+  "checksum": "6cd073bb120959480140629c52e9a5410b21bd185fa507ea2b171f200651b6c9"
+}

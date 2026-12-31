@@ -1,0 +1,99 @@
+package com.almushrea.andcode.host
+
+import android.content.Context
+import com.almushrea.selfdev.agent.SelfDevelopmentAgent
+import com.almushrea.selfdev.agent.WorkspaceHostPrimitives
+import com.almushrea.selfdev.json.MiniJson
+import com.almushrea.selfdev.json.asObjectOrNull
+import com.almushrea.selfdev.json.str
+import com.almushrea.selfdev.model.FeaturePackage
+import com.almushrea.selfdev.registry.FeatureRegistry
+import com.almushrea.selfdev.runtime.DynamicRuntime
+import com.almushrea.selfdev.workspace.DevWorkspace
+import java.io.File
+
+/**
+ * Owns the engine instances for the app lifetime. Everything lives in app-private
+ * storage (filesDir/selfdev): dynamic packages, the index, the confined workspace,
+ * persisted feature state and the audit log. Nothing here needs any Android
+ * permission beyond what the manifest already declares.
+ */
+class SelfDevStore(context: Context) {
+
+    private val rootDir = File(context.filesDir, "selfdev")
+
+    val registry: FeatureRegistry = FeatureRegistry(File(rootDir, "registry"))
+    val workspace: DevWorkspace = DevWorkspace(File(rootDir, "workspace"))
+    private val hostPrimitives = WorkspaceHostPrimitives(workspace)
+    val agent: SelfDevelopmentAgent =
+        SelfDevelopmentAgent(registry, workspace, HttpAiProvider(context.applicationContext))
+
+    private val prefs = context.getSharedPreferences("ai_provider", Context.MODE_PRIVATE)
+    private val runtimes = mutableMapOf<String, DynamicRuntime>()
+
+    init {
+        // Boot-time integrity pass: corrupted packages are quarantined, never executed.
+        registry.loadActivePackages(actor = "boot")
+        runtimes.clear()
+        seedBundledFeatures(context)
+    }
+
+    /** Re-verifies active packages from disk and prunes runtimes of deactivated features. */
+    fun refreshActive(): Map<String, FeaturePackage> {
+        val active = registry.loadActivePackages(actor = "ui-refresh")
+        val validKeys = active.values.map { "${it.id}@${it.versionRaw}" }.toSet()
+        runtimes.keys.retainAll(validKeys)
+        return active
+    }
+
+    fun runtimeFor(pkg: FeaturePackage): DynamicRuntime {
+        val key = "${pkg.id}@${pkg.versionRaw}"
+        return runtimes.getOrPut(key) {
+            DynamicRuntime(
+                pkg = pkg,
+                host = hostPrimitives,
+                stateFile = registry.stateFileFor(pkg.id, pkg.versionRaw),
+                onQuarantine = { featureId ->
+                    registry.quarantine(featureId, actor = "runtime-faults")
+                    runtimes.keys.filter { it.startsWith("$featureId@") }.forEach { runtimes.remove(it) }
+                }
+            )
+        }
+    }
+
+    /** Installs + activates the bundled seed features (bundled assets) once. */
+    private fun seedBundledFeatures(context: Context) {
+        try {
+            val names = context.assets.list("features") ?: return
+            for (name in names.sorted()) {
+                val json = context.assets.open("features/$name").bufferedReader(Charsets.UTF_8).readText()
+                val obj = MiniJson.parse(json).asObjectOrNull() ?: continue
+                val id = obj.str("id") ?: continue
+                if (registry.feature(id) != null) continue
+                val outcome = registry.installFromJson(json, actor = "seed")
+                if (outcome.ok && outcome.pkg != null) {
+                    registry.activate(
+                        id, outcome.pkg.versionRaw, actor = "seed",
+                        approvedPermissions = outcome.pkg.permissions
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            registry.audit.append("boot", "seed.failed", e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    // ------------------------------------------------------- AI provider prefs
+
+    fun aiEndpoint(): String = prefs.getString("endpoint", "") ?: ""
+    fun aiModel(): String = prefs.getString("model", "") ?: ""
+    fun aiKeyPresent(): Boolean = !prefs.getString("apiKey", "").isNullOrEmpty()
+
+    fun saveAi(endpoint: String, apiKey: String, model: String) {
+        prefs.edit()
+            .putString("endpoint", endpoint.trim())
+            .putString("apiKey", apiKey.trim())
+            .putString("model", model.trim())
+            .apply()
+    }
+}

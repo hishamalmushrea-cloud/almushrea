@@ -1,0 +1,410 @@
+package com.almushrea.selfdev
+
+import com.almushrea.selfdev.agent.AiProvider
+import com.almushrea.selfdev.agent.PlanClassification
+import com.almushrea.selfdev.agent.SelfDevelopmentAgent
+import com.almushrea.selfdev.agent.WorkspaceHostPrimitives
+import com.almushrea.selfdev.json.JsonArray
+import com.almushrea.selfdev.json.JsonBool
+import com.almushrea.selfdev.json.JsonNumber
+import com.almushrea.selfdev.json.JsonObject
+import com.almushrea.selfdev.json.JsonString
+import com.almushrea.selfdev.json.MiniJson
+import com.almushrea.selfdev.json.asObjectOrNull
+import com.almushrea.selfdev.model.ActionSpec
+import com.almushrea.selfdev.model.FeaturePackage
+import com.almushrea.selfdev.model.Semver
+import com.almushrea.selfdev.model.UiNode
+import com.almushrea.selfdev.model.parseActions
+import com.almushrea.selfdev.model.parseManifest
+import com.almushrea.selfdev.registry.FeatureRegistry
+import com.almushrea.selfdev.registry.FeatureState
+import com.almushrea.selfdev.runtime.DynamicRuntime
+import com.almushrea.selfdev.runtime.Effect
+import com.almushrea.selfdev.runtime.SafeCalc
+import com.almushrea.selfdev.security.AuditLog
+import com.almushrea.selfdev.security.Integrity
+import com.almushrea.selfdev.validation.FeatureValidator
+import com.almushrea.selfdev.workspace.DevWorkspace
+import com.almushrea.selfdev.workspace.WorkspaceException
+import java.io.File
+import java.nio.file.Files
+
+private var passed = 0
+private var failed = 0
+private val failures = mutableListOf<String>()
+
+private fun check(name: String, cond: Boolean, detail: String = "") {
+    if (cond) {
+        passed++
+        println("  PASS $name")
+    } else {
+        failed++
+        failures.add("$name $detail")
+        println("  FAIL $name $detail")
+    }
+}
+
+private fun section(title: String) = println("\n== $title ==")
+
+// ------------------------------------------------------------------ helpers
+
+private fun pkgJson(
+    id: String,
+    version: String,
+    name: String,
+    perms: List<String> = listOf("ui.render"),
+    ui: String = """{"type":"column","children":[{"type":"text","text":"hi"}]}""",
+    tools: String = "[]",
+    initialState: String = "{}",
+    desc: String = "test feature"
+): String {
+    val permList = perms.joinToString(",") { "\"$it\"" }
+    val body = """{"id":"$id","name":"$name","version":"$version","coreApi":">=1.0.0,<2.0.0","description":"$desc","permissions":[$permList],"tools":$tools,"initialState":$initialState,"ui":$ui}"""
+    val obj = MiniJson.parse(body).asObjectOrNull() ?: error("bad test pkg")
+    val m = LinkedHashMap(obj)
+    m["checksum"] = JsonString(Integrity.manifestChecksum(obj))
+    return MiniJson.stringify(JsonObject(m), pretty = true)
+}
+
+private fun parsePkg(json: String): FeaturePackage =
+    parseManifest(MiniJson.parse(json).asObjectOrNull() ?: error("not object")).pkg ?: error("manifest parse failed")
+
+private fun findNode(node: UiNode, type: String, text: String? = null): UiNode? {
+    if (node.type == type && (text == null || node.text == text)) return node
+    for (c in node.children) {
+        val r = findNode(c, type, text)
+        if (r != null) return r
+    }
+    return null
+}
+
+private fun actionsFromJson(jsonArrayText: String): List<ActionSpec> =
+    parseActions(MiniJson.parse(jsonArrayText))
+
+// --------------------------------------------------------------------- main
+
+fun main() {
+    println("AndCode Self-Dev core-engine tests (fully offline, temp dirs)")
+
+    // ------------------------------------------------------------ JSON
+    section("MiniJson")
+    run {
+        val v = MiniJson.parse("""{"b":1,"a":[true,null,"x\n"]}""")
+        check("canonical-sorts-keys", MiniJson.canonical(v) == """{"a":[true,null,"x\n"],"b":1}""", MiniJson.canonical(v))
+        check("roundtrip", MiniJson.canonical(MiniJson.parse(MiniJson.stringify(v))) == MiniJson.canonical(v))
+        var threw = false
+        try { MiniJson.parse("{bad json") } catch (e: Exception) { threw = true }
+        check("malformed-rejected", threw)
+        var threw2 = false
+        try { MiniJson.parse("""{"a":1} trailing""") } catch (e: Exception) { threw2 = true }
+        check("trailing-garbage-rejected", threw2)
+    }
+
+    // ------------------------------------------------------------ Semver
+    section("Semver / coreApi ranges")
+    run {
+        check("semver-order", Semver.parse("1.10.0")!! > Semver.parse("1.9.9")!!)
+        check("semver-bad", Semver.parse("1.0") == null)
+        val range = com.almushrea.selfdev.model.CoreApiRange.parse(">=1.0.0,<2.0.0")!!
+        check("range-allows", range.allows(Semver.parse("1.0.0")!!) && range.allows(Semver.parse("1.9.3")!!))
+        check("range-denies", !range.allows(Semver.parse("2.0.0")!!) && !range.allows(Semver.parse("0.9.0")!!))
+    }
+
+    // ------------------------------------------------------------ Validator
+    section("FeatureValidator gates")
+    run {
+        val ok = parsePkg(pkgJson("notes-a", "1.0.0", "Notes A", perms = listOf("ui.render", "state.persist")))
+        val repOk = FeatureValidator.validate(ok)
+        check("valid-pkg-passes", repOk.valid, repOk.errors.joinToString(";"))
+
+        val unknownPerm = parsePkg(pkgJson("notes-b", "1.0.0", "Notes B", perms = listOf("ui.render", "camera.hack")))
+        val repUnknown = FeatureValidator.validate(unknownPerm)
+        check("unknown-permission-rejected", !repUnknown.valid && repUnknown.errors.any { it.contains("unknown permissions") }, repUnknown.errors.joinToString(";"))
+
+        val httpUi = """{"type":"column","children":[{"type":"button","text":"go","onClick":[{"do":"openUrl","url":"http://example.com"}]}]}"""
+        val httpPkg = parsePkg(pkgJson("linker", "1.0.0", "Linker", perms = listOf("ui.render", "net.openUrl"), ui = httpUi))
+        val repHttp = FeatureValidator.validate(httpPkg)
+        check("http-openurl-rejected", !repHttp.valid && repHttp.errors.any { it.contains("https") }, repHttp.errors.joinToString(";"))
+
+        val good = pkgJson("notes-c", "1.0.0", "Notes C")
+        val tampered = good.replace("\"Notes C\"", "\"Notes X\"")
+        val repTamper = FeatureValidator.validate(parsePkg(tampered))
+        check("tampered-checksum-rejected", !repTamper.valid && repTamper.errors.any { it.contains("checksum") }, repTamper.errors.joinToString(";"))
+
+        val hostInUi = """{"type":"column","children":[{"type":"button","text":"x","onClick":[{"do":"host","name":"files.list","args":{}}]}]}"""
+        val hostPkg = parsePkg(pkgJson("sneaky", "1.0.0", "Sneaky", perms = listOf("ui.render", "files.list:workspace"), ui = hostInUi))
+        val repHost = FeatureValidator.validate(hostPkg)
+        check("host-action-in-ui-rejected", !repHost.valid && repHost.errors.any { it.contains("host") }, repHost.errors.joinToString(";"))
+    }
+
+    // ------------------------------------------------------------ Registry lifecycle
+    section("FeatureRegistry lifecycle (install -> activate -> update -> rollback)")
+    val tmpRoot = Files.createTempDirectory("selfdev-tests-").toFile()
+    println("  tmpRoot=$tmpRoot")
+    run {
+        var clock = 1000L
+        val audit = AuditLog(File(tmpRoot, "root/audit.log")) { ++clock }
+        val registry = FeatureRegistry(File(tmpRoot, "root"), audit)
+        val rootDir = File(tmpRoot, "root")
+
+        val uiV1 = """{"type":"column","children":[{"type":"text","text":"Version one"}]}"""
+        val uiV2 = """{"type":"column","children":[{"type":"text","text":"Version two"}]}"""
+        val v1 = pkgJson("demo-page", "1.0.0", "Demo Page", ui = uiV1)
+        val ins1 = registry.installFromJson(v1, actor = "test")
+        check("install-v1-ok", ins1.ok, ins1.reason)
+        check("state-validated", registry.feature("demo-page")?.versions?.get("1.0.0")?.state == FeatureState.VALIDATED)
+
+        val act1 = registry.activate("demo-page", actor = "test")
+        check("activate-v1", act1 is com.almushrea.selfdev.registry.OpOutcome.Ok, "$act1")
+        check("active-pointer-v1", registry.activeVersionOf("demo-page") == "1.0.0")
+        check("load-active-contains", registry.loadActivePackages().containsKey("demo-page"))
+
+        // Simulate app restart: brand-new registry instance over the same directory.
+        val registryRestarted = FeatureRegistry(rootDir)
+        check("survives-restart", registryRestarted.activeVersionOf("demo-page") == "1.0.0" &&
+            registryRestarted.loadActivePackages()["demo-page"]?.ui?.children?.firstOrNull()?.text == "Version one")
+
+        // Update without any reinstall: install v2 and activate it.
+        val v2 = pkgJson("demo-page", "1.1.0", "Demo Page", ui = uiV2)
+        val ins2 = registry.installFromJson(v2, actor = "test")
+        check("install-v2-ok", ins2.ok, ins2.reason)
+        registry.activate("demo-page", actor = "test")
+        check("active-pointer-v2", registry.activeVersionOf("demo-page") == "1.1.0")
+        check("v1-retired-not-deleted", registry.feature("demo-page")?.versions?.get("1.0.0")?.state == FeatureState.RETIRED)
+
+        // Rollback.
+        val rb = registry.rollback("demo-page", actor = "test")
+        check("rollback-ok", rb is com.almushrea.selfdev.registry.OpOutcome.Ok, "$rb")
+        check("rolled-back-to-v1", registry.activeVersionOf("demo-page") == "1.0.0")
+
+        // Version conflict: same id+version, different content.
+        val conflictJson = pkgJson("demo-page", "1.0.0", "Demo Page", ui = uiV1, desc = "different content")
+        val conflict = registry.installFromJson(conflictJson, actor = "test")
+        check("version-conflict-rejected", !conflict.ok && conflict.reason.contains("version conflict"), conflict.reason)
+
+        // Activation denied when approval set lacks a requested permission.
+        val denied = registry.activate("demo-page", "1.1.0", actor = "test", approvedPermissions = emptySet())
+        check("unapproved-permission-denied", denied is com.almushrea.selfdev.registry.OpOutcome.Failed &&
+            denied.reason.contains("unapproved"), "$denied")
+    }
+
+    // ------------------------------------------------------------ Tamper / quarantine
+    section("Integrity: on-disk tampering is quarantined")
+    run {
+        var clock = 5000L
+        val registry = FeatureRegistry(File(tmpRoot, "root2"), AuditLog(File(tmpRoot, "root2/audit.log")) { ++clock })
+        val json = pkgJson("tamper-page", "1.0.0", "Tamper Page")
+        check("tamper-install-ok", registry.installFromJson(json, actor = "test").ok)
+        val stored = File(tmpRoot, "root2/packages/tamper-page/1.0.0/feature.json")
+        stored.writeText(stored.readText().replace("Tamper Page", "Tamper Pages")) // silent edit after install
+        val act = registry.activate("tamper-page", actor = "test")
+        check("tampered-activation-refused", act is com.almushrea.selfdev.registry.OpOutcome.Failed, "$act")
+        check("tampered-version-quarantined", registry.feature("tamper-page")?.versions?.get("1.0.0")?.state == FeatureState.QUARANTINED)
+        check("tampered-not-loaded-active", !registry.loadActivePackages().containsKey("tamper-page"))
+        check("audit-chain-intact", registry.audit.verify() == null, registry.audit.verify() ?: "")
+
+        // Disable flow on a healthy feature.
+        val okJson = pkgJson("toggle-page", "1.0.0", "Toggle Page")
+        registry.installFromJson(okJson, actor = "test")
+        registry.activate("toggle-page", actor = "test")
+        registry.disable("toggle-page", actor = "test")
+        check("disable-clears-active", registry.activeVersionOf("toggle-page") == null)
+    }
+
+    // ------------------------------------------------------------ Runtime sandbox
+    section("DynamicRuntime sandbox")
+    run {
+        val wsDir = File(tmpRoot, "ws-runtime").apply { mkdirs() }
+        val ws = DevWorkspace(wsDir)
+        val host = WorkspaceHostPrimitives(ws)
+
+        // Defense-in-depth: tool whose permission was never granted must be refused at runtime
+        // even if a package somehow reached the runtime without validation.
+        val sneakyTools = """[{"name":"files.read","description":"read","permission":"files.read:workspace","script":[{"do":"host","name":"files.read","args":{"path":"x.txt"},"into":"content"}]}]"""
+        val sneaky = parsePkg(pkgJson("sneaky-runtime", "1.0.0", "Sneaky Runtime", perms = listOf("ui.render"), tools = sneakyTools))
+        val rtSneaky = DynamicRuntime(sneaky, host)
+        val deniedEffects = rtSneaky.invokeTool("files.read", mapOf("path" to "x.txt"))
+        check("runtime-permission-denied", deniedEffects.any { it is Effect.Fault && it.message.contains("not granted") }, "$deniedEffects")
+
+        // Basic effects + $input/state resolution.
+        val uiJson = """{"type":"column","children":[{"type":"textField","id":"name"},{"type":"button","text":"Go","onClick":[{"do":"set","key":"greeting","value":{"${'$'}input":"name"}},{"do":"toast","text":{"${'$'}state":"greeting"}},{"do":"navigate","screen":"done"}]}]}"""
+        val pkg = parsePkg(pkgJson("greeter", "1.0.0", "Greeter", ui = uiJson))
+        val rt = DynamicRuntime(pkg, host)
+        val goBtn = findNode(pkg.ui, "button", "Go") ?: error("no Go button")
+        val effects = rt.dispatch(goBtn.onClick, inputs = mapOf("name" to "Sara"))
+        check("dispatch-set-from-input", rt.state["greeting"] == JsonString("Sara"), "${rt.state}")
+        check("dispatch-toast-effect", effects.any { it is Effect.Toast && it.text == "Sara" }, "$effects")
+        check("dispatch-navigate-effect", effects.any { it is Effect.Navigate && it.screen == "done" }, "$effects")
+
+        // Step budget.
+        val many = (1..100).map { ActionSpec("set", mapOf("key" to JsonString("k$it"), "value" to JsonNumber(it.toString()))) }
+        val rtBudget = DynamicRuntime(pkg, host)
+        val budgetEffects = rtBudget.dispatch(many)
+        check("step-budget-enforced", budgetEffects.any { it is Effect.Fault && it.message.contains("step budget") }, "$budgetEffects")
+
+        // openUrl policy at runtime.
+        val linkPkg = parsePkg(pkgJson("linker2", "1.0.0", "Linker2", perms = listOf("ui.render", "net.openUrl")))
+        val rtLink = DynamicRuntime(linkPkg, host)
+        val httpsFx = rtLink.dispatch(actionsFromJson("""[{"do":"openUrl","url":"https://example.com"}]"""))
+        check("https-openurl-allowed", httpsFx.any { it is Effect.OpenUrl }, "$httpsFx")
+        val httpFx = rtLink.dispatch(actionsFromJson("""[{"do":"openUrl","url":"http://example.com"}]"""))
+        check("http-openurl-blocked", httpFx.any { it is Effect.Fault }, "$httpFx")
+
+        // Fault quarantine.
+        val badPkg = parsePkg(pkgJson("faulty", "1.0.0", "Faulty", ui = """{"type":"column","children":[{"type":"button","text":"Boom","onClick":[{"do":"set","key":"x","value":"ran"},{"do":"bogus"}]}]}"""))
+        val rtBad = DynamicRuntime(badPkg, host)
+        val boom = findNode(badPkg.ui, "button", "Boom")!!
+        repeat(3) { rtBad.dispatch(boom.onClick) }
+        check("quarantined-after-3-faults", rtBad.quarantined, "faults=${rtBad.faultCount}")
+        rtBad.state["x"] = JsonString("before")
+        val afterFx = rtBad.dispatch(boom.onClick)
+        check("quarantined-refuses-work", afterFx.any { it is Effect.Fault && it.message.contains("quarantined") } &&
+            rtBad.state["x"] == JsonString("before"), "$afterFx ${rtBad.state}")
+
+        // SafeCalc.
+        check("calc-precedence", SafeCalc.evaluate("2+3*4") == JsonNumber("14"), "${SafeCalc.evaluate("2+3*4")}")
+        check("calc-parens", SafeCalc.evaluate("(2+3)*4") == JsonNumber("20"))
+        check("calc-div-zero", (SafeCalc.evaluate("1/0") as? JsonString)?.value?.startsWith("error") == true)
+        check("calc-injection-rejected", (SafeCalc.evaluate("2;drop") as? JsonString)?.value?.startsWith("error") == true)
+        check("calc-identifiers-rejected", (SafeCalc.evaluate("exit()") as? JsonString)?.value?.startsWith("error") == true)
+    }
+
+    // ------------------------------------------------------------ Workspace confinement
+    section("DevWorkspace confinement")
+    run {
+        val ws = DevWorkspace(File(tmpRoot, "ws-confine"))
+        ws.writeText("a/b.txt", "data")
+        check("ws-write-read-inside", ws.readText("a/b.txt") == "data")
+        check("ws-list-inside", ws.list("").contains("a/"))
+        var esc = 0
+        try { ws.readText("../escape.txt") } catch (e: WorkspaceException) { esc++ }
+        try { ws.writeText("a/../../escape.txt", "x") } catch (e: WorkspaceException) { esc++ }
+        try { ws.delete("") } catch (e: WorkspaceException) { esc++ }
+        check("ws-escapes-rejected", esc == 3, "esc=$esc")
+        check("ws-absolute-path-confined", !ws.resolveInside("/etc/passwd").path.startsWith("/etc"))
+    }
+
+    // ------------------------------------------------------------ Self-Development Agent
+    section("SelfDevelopmentAgent: NL request -> feature -> activated (offline)")
+    run {
+        val rootDir = File(tmpRoot, "agent-root")
+        val registry = FeatureRegistry(rootDir)
+        val workspace = DevWorkspace(File(tmpRoot, "agent-ws"))
+        val agent = SelfDevelopmentAgent(registry, workspace)
+
+        // Arabic file-manager request (the task's own example).
+        val fmExec = agent.execute(
+            "أضف مدير ملفات متقدماً إلى AndCode، مع إمكانية البحث والفرز والنسخ والنقل.",
+            actor = "test", autoActivate = true
+        )
+        check("fm-plan-dynamic", fmExec.plan.classification == PlanClassification.DYNAMIC, "${fmExec.plan.reasons}")
+        check("fm-intent", fmExec.plan.intent == "file-manager", fmExec.plan.intent)
+        check("fm-installed", fmExec.install?.ok == true, "${fmExec.install?.reason}")
+        check("fm-activated-no-reinstall", fmExec.activated, "${fmExec.activation}")
+
+        workspace.writeText("inbox/hello.txt", "hello selfdev")
+        val fmPkg = registry.loadActivePackages()["file-manager-lite"] ?: error("fm not active")
+        val fmRt = DynamicRuntime(fmPkg, WorkspaceHostPrimitives(workspace))
+        val listOut = fmRt.invokeTool("files.list", mapOf("path" to "", "sort" to "asc"))
+        val entriesText = listOut.filterIsInstance<Effect.ToolOutput>().firstOrNull()?.value?.toString() ?: ""
+        check("fm-list-works", entriesText.contains("inbox"), entriesText)
+        fmRt.invokeTool("files.copy", mapOf("from" to "inbox/hello.txt", "to" to "archive/hello.txt"))
+        check("fm-copy-works", workspace.exists("archive/hello.txt"))
+        fmRt.invokeTool("files.move", mapOf("from" to "archive/hello.txt", "to" to "archive/moved.txt"))
+        check("fm-move-works", workspace.exists("archive/moved.txt") && !workspace.exists("archive/hello.txt"))
+        val searchOut = fmRt.invokeTool("files.list", mapOf("path" to "archive", "filter" to "moved", "sort" to "asc"))
+        val searchText = searchOut.filterIsInstance<Effect.ToolOutput>().firstOrNull()?.value?.toString() ?: ""
+        check("fm-search-filter-works", searchText.contains("moved.txt"), searchText)
+        val sortOut = fmRt.invokeTool("files.list", mapOf("path" to "archive", "sort" to "desc"))
+        check("fm-list-tool-fault-free", sortOut.filterIsInstance<Effect.Fault>().isEmpty(), "$sortOut")
+
+        // Calculator.
+        val calcExec = agent.execute("أضف آلة حاسبة بسيطة", actor = "test", autoActivate = true)
+        check("calc-agent-activated", calcExec.activated && calcExec.plan.intent == "calculator", "${calcExec.plan.intent} ${calcExec.activation}")
+        val calcPkg = registry.loadActivePackages()["calculator-lite"] ?: error("calc not active")
+        val calcRt = DynamicRuntime(calcPkg, WorkspaceHostPrimitives(workspace))
+        calcRt.state["expr"] = JsonString("2+3*4")
+        val eqBtn = findNode(calcPkg.ui, "button", "=") ?: error("no = button")
+        val eqFx = calcRt.dispatch(eqBtn.onClick)
+        val calcOut = eqFx.filterIsInstance<Effect.ToolOutput>().firstOrNull()?.value
+        check("calc-ui-evaluates", calcOut == JsonNumber("14"), "$eqFx -> $calcOut")
+
+        // Notes + persistence across runtime instances (state.persist).
+        val notesExec = agent.execute("add a quick notes tool", actor = "test", autoActivate = true)
+        check("notes-agent-activated", notesExec.activated && notesExec.plan.intent == "notes", "${notesExec.plan.intent}")
+        val notesPkg = registry.loadActivePackages()["notes-quick"] ?: error("notes not active")
+        val stateFile = registry.stateFileFor("notes-quick", notesPkg.versionRaw)
+        val notesRt = DynamicRuntime(notesPkg, WorkspaceHostPrimitives(workspace), stateFile = stateFile)
+        val addBtn = findNode(notesPkg.ui, "button", "Add note") ?: error("no Add button")
+        notesRt.dispatch(addBtn.onClick, inputs = mapOf("noteText" to "اشترِ حليباً"))
+        val notesRt2 = DynamicRuntime(notesPkg, WorkspaceHostPrimitives(workspace), stateFile = stateFile)
+        val persisted = (notesRt2.state["notes"] as? JsonArray)?.items?.mapNotNull { (it as? JsonString)?.value } ?: emptyList()
+        check("notes-persist-across-restart", persisted.contains("اشترِ حليباً"), "persisted=$persisted")
+
+        // Modify an existing dynamic feature (self-development of its own features).
+        val modExec = agent.execute("Update Quick Notes: change the title text", actor = "test", autoActivate = true)
+        check("modify-intent", modExec.plan.intent == "modify:notes-quick", modExec.plan.intent)
+        check("modify-bumped-and-activated", modExec.activated && registry.activeVersionOf("notes-quick") == "1.1.0",
+            "active=${registry.activeVersionOf("notes-quick")} outcome=${modExec.activation}")
+
+        // Arabic spelling variants (plain alefs, ة->ه) must still hit the same intents.
+        check("arabic-plain-alef-fm", agent.plan("اضف مدير ملفات مع البحث والفرز والنسخ والنقل").intent == "file-manager")
+        check("arabic-plain-alef-calc", agent.plan("اضف اله حاسبه بسيطه").intent == "calculator")
+        check("arabic-diacritic-notes", agent.plan("أضف أداة ملاحظات\u064b سريعة").intent == "notes")
+
+        // REQUIRES_APK classification — no package, no activation.
+        val apkExec = agent.execute(
+            "أضف صلاحية CAMERA جديدة وعدّل AndroidManifest.xml لإضافة Activity جديدة",
+            actor = "test", autoActivate = true
+        )
+        check("apk-classification", apkExec.plan.classification == PlanClassification.REQUIRES_APK)
+        check("apk-no-package", apkExec.plan.generatedPackageJson == null && apkExec.install == null)
+        check("apk-reasons-explained", apkExec.plan.reasons.size >= 2, "${apkExec.plan.reasons}")
+        check("apk-nothing-activated", !apkExec.activated)
+
+        // Offline fallback + AI gating.
+        val root2 = File(tmpRoot, "agent-root2")
+        val reg2 = FeatureRegistry(root2)
+        val ws2 = DevWorkspace(File(tmpRoot, "agent-ws2"))
+        val badAiAgent = SelfDevelopmentAgent(reg2, ws2, AiProvider { _, _ -> "this is not json" })
+        val badPlan = badAiAgent.plan("add a notes tool")
+        check("bad-ai-falls-back-local", badPlan.classification == PlanClassification.DYNAMIC &&
+            !badPlan.usedAiProvider && badPlan.notes.any { it.contains("fell back") }, "${badPlan.usedAiProvider} ${badPlan.notes}")
+
+        val localAgent = SelfDevelopmentAgent(reg2, ws2)
+        val capturedCalc = localAgent.plan("calculator please").generatedPackageJson ?: error("no local calc pkg")
+        val aiAgent = SelfDevelopmentAgent(reg2, ws2, AiProvider { _, _ -> capturedCalc })
+        val aiPlan = aiAgent.plan("calculator please")
+        check("good-ai-output-used-after-gates", aiPlan.usedAiProvider && aiPlan.intent == "ai-generated", "${aiPlan.intent} ${aiPlan.usedAiProvider}")
+    }
+
+    // ------------------------------------------------------------ Audit chain tamper
+    section("AuditLog hash chain")
+    run {
+        val logFile = File(tmpRoot, "audit-tamper.log")
+        var t = 0L
+        val log = AuditLog(logFile) { ++t }
+        log.append("test", "event.a", "alpha detail")
+        log.append("test", "event.b", "beta detail")
+        log.append("test", "event.c", "gamma detail")
+        check("audit-chain-valid", log.verify() == null, log.verify() ?: "")
+        val lines = logFile.readLines().toMutableList()
+        lines[1] = lines[1].replace("beta detail", "hacked detail")
+        logFile.writeText(lines.joinToString("\n") + "\n")
+        val reread = AuditLog(logFile) { ++t }
+        check("audit-tamper-detected", reread.verify() != null, "verify=${reread.verify()}")
+    }
+
+    section("SUMMARY")
+    println("passed=$passed failed=$failed")
+    if (failures.isNotEmpty()) {
+        println("failures:")
+        failures.forEach { println("  - $it") }
+    }
+    if (failed > 0) {
+        println("RESULT: FAIL")
+        System.exit(1)
+    }
+    println("RESULT: ALL PASS")
+}

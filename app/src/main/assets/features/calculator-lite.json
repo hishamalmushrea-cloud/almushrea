@@ -1,0 +1,319 @@
+{
+  "id": "calculator-lite",
+  "name": "Calculator Lite",
+  "version": "1.0.0",
+  "coreApi": ">=1.0.0,<2.0.0",
+  "description": "Safe arithmetic calculator (+ − × ÷, parentheses) via the calc.eval host primitive.",
+  "permissions": [
+    "ui.render",
+    "calc.eval",
+    "state.persist"
+  ],
+  "tools": [
+    {
+      "name": "calc.evaluate",
+      "description": "Evaluate an arithmetic expression (expr) into state 'display'",
+      "permission": "calc.eval",
+      "script": [
+        {
+          "do": "host",
+          "name": "calc.eval",
+          "args": {
+            "expr": {
+              "$arg": "expr"
+            }
+          },
+          "into": "display"
+        },
+        {
+          "do": "set",
+          "key": "result",
+          "value": {
+            "$state": "display"
+          }
+        }
+      ]
+    }
+  ],
+  "initialState": {
+    "expr": "",
+    "display": "0"
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "text": "Calculator",
+        "props": {
+          "size": "title",
+          "bold": true
+        }
+      },
+      {
+        "type": "text",
+        "id": "exprDisplay",
+        "props": {
+          "bindState": "expr"
+        }
+      },
+      {
+        "type": "text",
+        "id": "resultDisplay",
+        "props": {
+          "bindState": "display",
+          "bold": true
+        }
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "7",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "7"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "8",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "8"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "9",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "9"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "/",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "/"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "4",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "4"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "5",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "5"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "6",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "6"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "*",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "*"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "1",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "1"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "2",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "3",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "3"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "-",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "-"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "0",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": ".",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "."
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "(",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "("
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": ")",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": ")"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "+",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "expr",
+                "value": "+"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "=",
+            "onClick": [
+              {
+                "do": "tool",
+                "name": "calc.evaluate",
+                "args": {
+                  "expr": {
+                    "$state": "expr"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "Clear",
+            "onClick": [
+              {
+                "do": "set",
+                "key": "expr",
+                "value": ""
+              },
+              {
+                "do": "set",
+                "key": "display",
+                "value": "0"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "checksum": "052daf20b958ecf1b96cb2c8c665d9d6a249a01a297490c1124f2dad532711d2"
+}
