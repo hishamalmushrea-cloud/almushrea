@@ -29,6 +29,38 @@ interface HostPrimitives {
     fun filesMove(from: String, to: String): JsonValue
     fun filesDelete(path: String): JsonValue
     fun calcEval(expr: String): JsonValue
+
+    // Unrestricted-tier primitives. Defaults delegate guest files to the confined
+    // workspace and stub device APIs, so desktop/CLI hosts work unchanged; the
+    // Android shell overrides these against the real guest workspace and device APIs.
+    fun guestFilesList(path: String, filter: String = "", sort: String = "asc"): JsonValue =
+        filesList(path, filter, sort)
+
+    fun guestFilesRead(path: String): JsonValue = filesRead(path)
+
+    fun guestFilesWrite(path: String, content: String): JsonValue = filesWrite(path, content)
+
+    fun guestFilesCopy(from: String, to: String): JsonValue = filesCopy(from, to)
+
+    fun guestFilesMove(from: String, to: String): JsonValue = filesMove(from, to)
+
+    fun guestFilesDelete(path: String): JsonValue = filesDelete(path)
+
+    fun deviceInfo(): JsonValue = JsonObject(
+        linkedMapOf<String, JsonValue>(
+            "os.name" to JsonString(System.getProperty("os.name") ?: ""),
+            "os.version" to JsonString(System.getProperty("os.version") ?: ""),
+            "java.version" to JsonString(System.getProperty("java.version") ?: "")
+        )
+    )
+
+    fun usbList(): JsonValue = JsonArray(emptyList())
+
+    fun openApp(packageName: String): JsonValue = JsonObject(
+        linkedMapOf<String, JsonValue>(
+            "error" to JsonString("app.open is not available in this host")
+        )
+    )
 }
 
 sealed interface Effect {
@@ -259,6 +291,28 @@ class DynamicRuntime(
                             )
                             "files.delete" -> host.filesDelete(resolve(argObj["path"], exec).toPlainString())
                             "calc.eval" -> host.calcEval(resolve(argObj["expr"], exec).toPlainString())
+                            "guest.list" -> host.guestFilesList(
+                                resolve(argObj["path"], exec).toPlainString(),
+                                resolve(argObj["filter"], exec).toPlainString(),
+                                resolve(argObj["sort"] ?: JsonString("asc"), exec).toPlainString()
+                            )
+                            "guest.read" -> host.guestFilesRead(resolve(argObj["path"], exec).toPlainString())
+                            "guest.write" -> host.guestFilesWrite(
+                                resolve(argObj["path"], exec).toPlainString(),
+                                resolve(argObj["content"], exec).toPlainString()
+                            )
+                            "guest.copy" -> host.guestFilesCopy(
+                                resolve(argObj["from"], exec).toPlainString(),
+                                resolve(argObj["to"], exec).toPlainString()
+                            )
+                            "guest.move" -> host.guestFilesMove(
+                                resolve(argObj["from"], exec).toPlainString(),
+                                resolve(argObj["to"], exec).toPlainString()
+                            )
+                            "guest.delete" -> host.guestFilesDelete(resolve(argObj["path"], exec).toPlainString())
+                            "device.info" -> host.deviceInfo()
+                            "usb.list" -> host.usbList()
+                            "intent.openApp" -> host.openApp(resolve(argObj["package"], exec).toPlainString())
                             else -> { noteFault(effects, "unknown host primitive '$prim'"); continue }
                         }
                     } catch (e: Exception) {

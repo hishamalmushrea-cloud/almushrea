@@ -19,13 +19,22 @@ import java.io.File
  * persisted feature state and the audit log. Nothing here needs any Android
  * permission beyond what the manifest already declares.
  */
-class SelfDevStore(context: Context) {
+class SelfDevStore(
+    context: Context,
+    private val isUnrestrictedEnabled: () -> Boolean = { true }
+) {
 
     private val rootDir = File(context.filesDir, "selfdev")
 
     val registry: FeatureRegistry = FeatureRegistry(File(rootDir, "registry"))
     val workspace: DevWorkspace = DevWorkspace(File(rootDir, "workspace"))
-    private val hostPrimitives = WorkspaceHostPrimitives(workspace)
+    private val guestWorkspaceDir = File(context.filesDir, "runtime/workspace")
+    private val hostPrimitives =
+        AndroidHostPrimitives(
+            context.applicationContext,
+            workspace,
+            DevWorkspace(guestWorkspaceDir)
+        )
     val agent: SelfDevelopmentAgent =
         SelfDevelopmentAgent(registry, workspace, HttpAiProvider(context.applicationContext))
 
@@ -34,7 +43,18 @@ class SelfDevStore(context: Context) {
      * :core-engine). Shared with the UI so agent-made and user-made changes go
      * through the same registry, workspace and audit trail.
      */
-    val engine: CoreSelfDevEngine = CoreSelfDevEngine(registry, workspace, agent)
+    val engine: CoreSelfDevEngine =
+        CoreSelfDevEngine(
+            registry, workspace, agent,
+            hostPrimitives = hostPrimitives,
+            isUnrestrictedEnabled = isUnrestrictedEnabled,
+            guestWorkspaceDir = guestWorkspaceDir,
+            sourceZipBytes = {
+                runCatching {
+                    context.assets.open("selfdev-source.zip").use { it.readBytes() }
+                }.getOrNull()
+            }
+        )
 
     private val prefs = context.getSharedPreferences("selfdev_ai_provider", Context.MODE_PRIVATE)
     private val runtimes = mutableMapOf<String, DynamicRuntime>()

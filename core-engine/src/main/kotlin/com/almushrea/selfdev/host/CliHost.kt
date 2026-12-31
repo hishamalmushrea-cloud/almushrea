@@ -96,7 +96,11 @@ object CliHost {
         registry.loadActivePackages(actor = "cli-boot")
         val workspace = DevWorkspace(engineWsDir)
         val agent = SelfDevelopmentAgent(registry, workspace)
-        val engine = CoreSelfDevEngine(registry, workspace, agent)
+        val engine = CoreSelfDevEngine(
+            registry, workspace, agent,
+            isUnrestrictedEnabled = { true },
+            guestWorkspaceDir = bridgeWorkspaceDir
+        )
         val bridge = SelfDevBridge(bridgeWorkspaceDir, engine)
         println("selfdev bridge listening at ${bridge.bridgeDir} (maxSeconds=$maxSeconds)")
         val deadline = if (maxSeconds > 0) System.currentTimeMillis() + maxSeconds * 1000 else Long.MAX_VALUE

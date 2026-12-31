@@ -50,6 +50,18 @@ files.read:workspace, files.write:workspace, state.persist, calc.eval,
 net.openUrl. Host primitives (only inside a tool script whose permission
 matches): files.list, files.read, files.write, files.copy, files.move,
 files.delete, calc.eval.
+
+Unrestricted tier (requires the owner's "Full agent permissions" toggle in
+the Self-Dev screen; refused while it is off): files.list:guest,
+files.read:guest, files.write:guest (the /workspace tree you are working in),
+device.info:read, usb.list:devices, app.open:launch. Primitives:
+guest.list/read/write/copy/move/delete, device.info, usb.list,
+intent.openApp{package}. USB is enumeration/metadata only (no arbitrary
+device control). Source work: call selfdev_prepare_source_workspace to copy
+the AndCode source tree into /workspace/andcode-source, read/edit it there,
+and — for changes the DSL cannot express — provision a JDK/Android SDK into
+this guest, build an APK, and ask the user to install it (the running app
+cannot silently replace itself).
 The "checksum" field is optional: the host packager computes it. Anything that
 needs new Android components/permissions, native code or core Kotlin changes
 cannot be expressed here and needs a new APK instead.
@@ -162,17 +174,21 @@ def tool_audit_tail(args: dict) -> str:
     return _call("auditTail", args)
 
 
+def tool_prepare_source_workspace(args: dict) -> str:
+    return _call("prepareSourceWorkspace", args)
+
+
 FEATURE_JSON_HINT = (
     "featureJson is a feature.json manifest for AndCode's dynamic feature engine. "
     "Required: id, name, version, coreApi, permissions, ui. Optional: description, tools, "
     "initialState. The checksum field is computed by the host packager, so omit it. "
     "Permissions (closed catalog): ui.render, files.list:workspace, files.read:workspace, "
-    "files.write:workspace, state.persist, calc.eval, net.openUrl. UI nodes: column, row, "
+    "files.write:workspace, state.persist, calc.eval, net.openUrl. Unrestricted tier (needs the owner's Full-permissions toggle): files.list:guest, files.read:guest, files.write:guest, device.info:read, usb.list:devices, app.open:launch. UI nodes: column, row, "
     "text, button, textField, searchField, list, card, divider, chip, icon. Button onClick "
     "actions: set/append/clear/increment/toast/navigate/tool/openUrl with values or "
     "{\"$state\":\"key\"}, {\"$input\":\"nodeId\"}, {\"$arg\":\"name\"} references. Tools expose "
     "script actions; a tool script may call exactly one host primitive matching its "
-    "permission: files.list/files.read/files.write/files.copy/files.move/files.delete/calc.eval "
+    "permission: files.list/files.read/files.write/files.copy/files.move/files.delete/calc.eval, or on the unrestricted tier guest.list/guest.read/guest.write/guest.copy/guest.move/guest.delete/device.info/usb.list/intent.openApp "
     "via {\"do\":\"host\",\"name\":…,\"args\":{…},\"into\":\"stateKey\"}."
 )
 
@@ -268,6 +284,11 @@ TOOLS = [
         },
     },
     {
+        "name": "selfdev_prepare_source_workspace",
+        "description": "Copy the full AndCode source tree into /workspace/andcode-source so you can READ and EDIT the host app's own code (idempotent per app version). Editing the copy does not change the installed app: core changes take effect only after building an APK (provision JDK/Android SDK in this guest, e.g. via the app's tool groups, then ./gradlew :app:assembleGithubDebug) and the user installing it. For DSL-expressible features prefer install/activate instead.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "selfdev_audit_tail",
         "description": "Return the latest self-development audit entries (installs, activations, rollbacks, quarantines).",
         "inputSchema": {
@@ -288,6 +309,7 @@ HANDLERS = {
     "selfdev_rollback_feature": tool_rollback_feature,
     "selfdev_test_feature": tool_test_feature,
     "selfdev_audit_tail": tool_audit_tail,
+    "selfdev_prepare_source_workspace": tool_prepare_source_workspace,
 }
 
 

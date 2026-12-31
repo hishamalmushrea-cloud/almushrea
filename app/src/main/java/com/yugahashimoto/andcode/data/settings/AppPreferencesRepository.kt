@@ -68,6 +68,7 @@ data class AppPreferences(
     val guestBrowserAgentControlEnabled: Boolean = false,
     val androidDeviceControlEnabled: Boolean = false,
     val selfDevToolsEnabled: Boolean = true,
+    val selfDevUnrestrictedEnabled: Boolean = true,
     val androidApkInstallEnabled: Boolean = false,
     val androidAgentDisplayEnabled: Boolean = false,
     val rootExecMode: String = "disabled",
@@ -145,6 +146,7 @@ class AppPreferencesRepository(
                 guestBrowserAgentControlEnabled = settings.guestBrowserAgentControlEnabled,
                 androidDeviceControlEnabled = settings.androidDeviceControlEnabled,
                 selfDevToolsEnabled = settings.selfDevToolsEnabled,
+                selfDevUnrestrictedEnabled = settings.selfDevUnrestrictedEnabled,
                 androidApkInstallEnabled = settings.androidApkInstallEnabled,
                 androidAgentDisplayEnabled = settings.androidAgentDisplayEnabled,
                 rootExecMode = settings.rootExecMode,
@@ -471,6 +473,11 @@ class AppPreferencesRepository(
     fun setSelfDevToolsEnabled(enabled: Boolean) {
         settings.selfDevToolsEnabled = enabled
         mutableState.update { it.copy(selfDevToolsEnabled = enabled) }
+    }
+
+    fun setSelfDevUnrestrictedEnabled(enabled: Boolean) {
+        settings.selfDevUnrestrictedEnabled = enabled
+        mutableState.update { it.copy(selfDevUnrestrictedEnabled = enabled) }
     }
 
     fun setAndroidApkInstallEnabled(enabled: Boolean) {

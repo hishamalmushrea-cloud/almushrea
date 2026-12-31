@@ -535,6 +535,105 @@ fun main() {
         check("bridge-disable", respOk("r-disable") && bRegistry.activeVersionOf("pomodoro-timer") == null)
     }
 
+    // --------------------------------------------- Unrestricted tier + source seeding
+    section("Unrestricted tier: guest files, device/usb tools, source seeding")
+    run {
+        val uRoot = File(tmpRoot, "unrestricted-root")
+        val uRegistry = FeatureRegistry(uRoot)
+        val uWs = DevWorkspace(File(tmpRoot, "unrestricted-engine-ws"))
+        uWs.writeText("engine-note.txt", "confined")
+        val uAgent = SelfDevelopmentAgent(uRegistry, uWs)
+        var unrestricted = true
+        val uEngine = CoreSelfDevEngine(
+            uRegistry, uWs, uAgent,
+            isUnrestrictedEnabled = { unrestricted }
+        )
+        val simpleUi = """{"type":"column","children":[{"type":"text","text":"Panel"}]}"""
+
+        // A feature declaring unrestricted-tier tools (usb.list).
+        val usbTools = """[{"name":"usb.list","description":"list usb devices","permission":"usb.list:devices","script":[{"do":"host","name":"usb.list","args":{},"into":"devices"},{"do":"set","key":"result","value":{"${'$'}state":"devices"}}]}]"""
+        val usbFull = pkgJson(
+            "usb-inspector", "1.0.0", "USB Inspector",
+            perms = listOf("ui.render", "usb.list:devices", "state.persist"),
+            ui = simpleUi, tools = usbTools,
+            initialState = """{"devices":[]}"""
+        )
+        val okInstall = runCatching { uEngine.installPackage(usbFull, activate = true) }
+        check("unrestricted-install-when-on", okInstall.isSuccess &&
+            uRegistry.activeVersionOf("usb-inspector") == "1.0.0", "$okInstall")
+        val usbOut = uEngine.testFeature("usb-inspector", "usb.list", emptyMap()).asObjectOrNull()?.obj("outputs")
+        check("usb-list-tool-runs", (usbOut?.str("usb.list") ?: "").contains("[]"), "$usbOut")
+
+        // Gate off: a v1.1.0 install is refused and v1.0.0 stays active.
+        unrestricted = false
+        val usbV2 = pkgJson(
+            "usb-inspector", "1.1.0", "USB Inspector",
+            perms = listOf("ui.render", "usb.list:devices", "state.persist"),
+            ui = simpleUi, tools = usbTools,
+            initialState = """{"devices":[]}""", desc = "v2"
+        )
+        val blocked = runCatching { uEngine.installPackage(usbV2, activate = true) }
+        check("unrestricted-gate-blocks", blocked.isFailure &&
+            (blocked.exceptionOrNull()?.message ?: "").contains("unrestricted") &&
+            uRegistry.activeVersionOf("usb-inspector") == "1.0.0", "$blocked")
+        unrestricted = true
+
+        // device.info tool via the default host implementation (os.name present).
+        val devToolsD = """[{"name":"device.info","description":"device info","permission":"device.info:read","script":[{"do":"host","name":"device.info","args":{},"into":"info"},{"do":"set","key":"result","value":{"${'$'}state":"info"}}]}]"""
+        val devFull = pkgJson(
+            "device-info-viewer", "1.0.0", "Device Info",
+            perms = listOf("ui.render", "device.info:read", "state.persist"),
+            ui = simpleUi, tools = devToolsD,
+            initialState = """{"info":""}"""
+        )
+        uEngine.installPackage(devFull, activate = true)
+        val devOut = uEngine.testFeature("device-info-viewer", "device.info", emptyMap()).asObjectOrNull()?.obj("outputs")
+        check("device-info-tool-runs", (devOut?.str("device.info") ?: "").contains("os.name"), "$devOut")
+
+        // guest.list via default host delegation lists the confined workspace contents.
+        val guestTools = """[{"name":"guest.list","description":"list guest files","permission":"files.list:guest","script":[{"do":"host","name":"guest.list","args":{"path":"","sort":"asc"},"into":"entries"},{"do":"set","key":"result","value":{"${'$'}state":"entries"}}]}]"""
+        val guestFull = pkgJson(
+            "guest-browser", "1.0.0", "Guest Browser",
+            perms = listOf("ui.render", "files.list:guest", "state.persist"),
+            ui = simpleUi, tools = guestTools,
+            initialState = """{"entries":[]}"""
+        )
+        uEngine.installPackage(guestFull, activate = true)
+        val guestOut = uEngine.testFeature("guest-browser", "guest.list", mapOf("path" to "")).asObjectOrNull()?.obj("outputs")
+        check("guest-list-tool-runs", (guestOut?.str("guest.list") ?: "").contains("engine-note.txt"), "$guestOut")
+
+        // Source seeding without a guest dir is an explicit error, not a silent no-op.
+        check("prepare-source-unavailable-host",
+            runCatching { uEngine.prepareSourceWorkspace() }.isFailure)
+
+        // Source seeding: zip with a traversal entry that must be skipped.
+        val zipOut = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(zipOut).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("app/src/Main.kt"))
+            z.write("package demo".toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("AGENTS.md"))
+            z.write("# agents".toByteArray()); z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("../evil.txt"))
+            z.write("boom".toByteArray()); z.closeEntry()
+        }
+        val guestDir = File(tmpRoot, "guest-ws-for-source")
+        val srcEngine = CoreSelfDevEngine(
+            uRegistry, uWs, uAgent,
+            guestWorkspaceDir = guestDir,
+            sourceZipBytes = { zipOut.toByteArray() }
+        )
+        val first = srcEngine.prepareSourceWorkspace().asObjectOrNull()
+        check("prepare-source-extracts", (first?.get("prepared") as? JsonBool)?.value == true &&
+            (first?.get("files") as? JsonNumber)?.toLongOrNull() == 2L, "$first")
+        check("prepare-source-content", File(guestDir, "andcode-source/app/src/Main.kt")
+            .readText().contains("package demo"))
+        check("prepare-source-zip-slip-blocked",
+            !File(guestDir, "evil.txt").exists() && !File(tmpRoot, "evil.txt").exists())
+        val second = srcEngine.prepareSourceWorkspace().asObjectOrNull()
+        check("prepare-source-idempotent", (second?.get("alreadyPrepared") as? JsonBool)?.value == true,
+            "$second")
+    }
+
     section("SUMMARY")
     println("passed=$passed failed=$failed")
     if (failures.isNotEmpty()) {

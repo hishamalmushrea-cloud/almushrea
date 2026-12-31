@@ -961,7 +961,7 @@ class AndCodeApplication : Application() {
         // activate, disable, roll back — with the same gates and audit trail as the UI.
         // Mutations are refused while the user turns Self-Dev tools off in the Self-Dev
         // screen; reads (list/get/validate/audit) keep working. Same gating as above.
-        selfDevStore = SelfDevStore(this)
+        selfDevStore = SelfDevStore(this) { preferences.state.value.selfDevUnrestrictedEnabled }
         val selfDevBridge =
             SelfDevBridge(
                 File(runtimeDirectory, "workspace"),

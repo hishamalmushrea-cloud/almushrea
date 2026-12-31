@@ -78,7 +78,13 @@ object PermissionCatalog {
         "files.write:workspace" to "Create/overwrite files inside the feature workspace only",
         "state.persist" to "Persist feature state on disk between restarts",
         "calc.eval" to "Evaluate arithmetic with the built-in safe evaluator",
-        "net.openUrl" to "Ask the host to open an https URL in the browser (host allowlist applies)"
+        "net.openUrl" to "Ask the host to open an https URL in the browser (host allowlist applies)",
+        "files.list:guest" to "List files in the guest workspace (/workspace) — unrestricted tier",
+        "files.read:guest" to "Read files in the guest workspace (/workspace) — unrestricted tier",
+        "files.write:guest" to "Create/overwrite/copy/move/delete inside the guest workspace (/workspace) — unrestricted tier",
+        "device.info:read" to "Read device information (model, Android version, battery, storage) — unrestricted tier",
+        "usb.list:devices" to "Enumerate attached USB devices (information only, no device control) — unrestricted tier",
+        "app.open:launch" to "Ask the host to launch another installed app by package name — unrestricted tier"
     )
 
     fun isKnown(permission: String): Boolean = permission in ALL
@@ -133,7 +139,32 @@ val HOST_PRIMITIVES: Map<String, String> = mapOf(
     "files.copy" to "files.write:workspace",
     "files.move" to "files.write:workspace",
     "files.delete" to "files.write:workspace",
-    "calc.eval" to "calc.eval"
+    "calc.eval" to "calc.eval",
+    // Unrestricted tier: guest-workspace files and device-level reads/actions. These map
+    // 1:1 to permissions above; features declaring them only install/activate while the
+    // user's "Full agent permissions" toggle is on (see UNRESTRICTED_PERMISSIONS).
+    "guest.list" to "files.list:guest",
+    "guest.read" to "files.read:guest",
+    "guest.write" to "files.write:guest",
+    "guest.copy" to "files.write:guest",
+    "guest.move" to "files.write:guest",
+    "guest.delete" to "files.write:guest",
+    "device.info" to "device.info:read",
+    "usb.list" to "usb.list:devices",
+    "intent.openApp" to "app.open:launch"
+)
+
+/**
+ * Permissions beyond the confined engine sandbox. A feature declaring any of these is
+ * refused install/activation by the bridge engine while the user's Full-permissions
+ * toggle is off. The in-app UI may still activate such a package (the user is present
+ * and tapping), which is the explicit consent path. Note the guest agent already has
+ * shell access to /workspace; this tier matters for *features* reaching device APIs
+ * (USB enumeration, launching apps, device info) that PRoot cannot see at all.
+ */
+val UNRESTRICTED_PERMISSIONS: Set<String> = setOf(
+    "files.list:guest", "files.read:guest", "files.write:guest",
+    "device.info:read", "usb.list:devices", "app.open:launch"
 )
 
 /**

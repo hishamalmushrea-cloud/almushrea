@@ -67,3 +67,21 @@ Every package is checksummed, gated by the validator, smoke-tested before
 activation, activated atomically, and reversible (`selfdev_rollback_feature`).
 The bridge can be switched off by the user in the Self-Dev screen; guest-initiated
 mutations are refused while it is off.
+
+### Full permissions & source access (unrestricted tier)
+
+When the owner enables "Full agent permissions" in the Self-Dev screen (default on),
+features may also declare the unrestricted tier: `files.list:guest` / `files.read:guest` /
+`files.write:guest` (the `/workspace` tree), `device.info:read`, `usb.list:devices`,
+`app.open:launch`, via primitives `guest.*`, `device.info`, `usb.list`, `intent.openApp`.
+While the toggle is off, the bridge engine refuses to install/activate features declaring
+them. USB is enumeration/metadata only — arbitrary USB device control would need
+per-device permission grants and protocol drivers the host does not have.
+
+Source work: call `selfdev_prepare_source_workspace` (or the Self-Dev screen button) to
+seed `/workspace/andcode-source` — a full copy of this repo from the installed APK.
+Read/edit there. DSL-expressible changes should still ship as dynamic features
+(instant, reversible). Core changes need the guest toolchain: provision JDK/Gradle via
+the app's tool groups, fetch Android SDK cmdline-tools into the guest, build with
+`./gradlew :app:assembleGithubDebug`, and have the user install the APK — the running
+app cannot silently replace itself, and that boundary is intentional.

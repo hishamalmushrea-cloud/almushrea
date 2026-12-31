@@ -59,6 +59,8 @@ fun SelfDevScreen(
     onRollback: (String) -> Unit,
     onDisable: (String) -> Unit,
     onToggleTools: (Boolean) -> Unit,
+    onToggleUnrestricted: (Boolean) -> Unit,
+    onPrepareSource: () -> Unit,
     onFeatureChanged: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -109,6 +111,34 @@ fun SelfDevScreen(
                     )
                 }
                 Switch(checked = state.toolsEnabled, onCheckedChange = onToggleTools)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Full agent permissions (unrestricted tier)", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Let guest agents use guest-workspace files, device info, USB " +
+                            "enumeration and app launching from dynamic features. Off: " +
+                            "features declaring those permissions are refused.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(checked = state.unrestrictedEnabled, onCheckedChange = onToggleUnrestricted)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(onClick = onPrepareSource, enabled = !state.busy) {
+                    Text("Prepare AndCode source in agent workspace")
+                }
+                Text(
+                    "Copies the app's source to /workspace/andcode-source so OpenCode can " +
+                        "read and edit it. Source edits apply only after an APK rebuild + reinstall.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             HorizontalDivider()

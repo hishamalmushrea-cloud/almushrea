@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.almushrea.selfdev.agent.AgentExecution
 import com.almushrea.selfdev.agent.DevelopmentPlan
 import com.almushrea.selfdev.agent.PlanClassification
+import com.almushrea.selfdev.json.toPlainString
 import com.almushrea.selfdev.model.FeaturePackage
 import com.almushrea.selfdev.registry.FeatureState
 import com.almushrea.selfdev.registry.OpOutcome
@@ -36,6 +37,7 @@ data class SelfDevUiState(
     val activePackages: Map<String, FeaturePackage> = emptyMap(),
     val auditTail: List<String> = emptyList(),
     val toolsEnabled: Boolean = true,
+    val unrestrictedEnabled: Boolean = true,
     val request: String = "",
     val plan: DevelopmentPlan? = null,
     val execution: AgentExecution? = null,
@@ -54,10 +56,18 @@ data class SelfDevUiState(
 class SelfDevViewModel(
     private val store: SelfDevStore,
     private val isToolsEnabled: () -> Boolean,
-    private val setToolsEnabledPref: (Boolean) -> Unit
+    private val setToolsEnabledPref: (Boolean) -> Unit,
+    private val isUnrestrictedEnabled: () -> Boolean = { true },
+    private val setUnrestrictedEnabledPref: (Boolean) -> Unit = {}
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(SelfDevUiState(toolsEnabled = isToolsEnabled()))
+    private val _state = MutableStateFlow(
+        SelfDevUiState(
+            toolsEnabled = isToolsEnabled(),
+            unrestrictedEnabled = isUnrestrictedEnabled(),
+            unrestrictedEnabled = isUnrestrictedEnabled()
+        )
+    )
     val state: StateFlow<SelfDevUiState> = _state.asStateFlow()
 
     init {
@@ -73,6 +83,7 @@ class SelfDevViewModel(
                     activePackages = snapshot.active,
                     auditTail = snapshot.audit,
                     toolsEnabled = isToolsEnabled(),
+                    unrestrictedEnabled = isUnrestrictedEnabled(),
                     renderTick = current.renderTick + 1
                 )
             }
@@ -117,6 +128,28 @@ class SelfDevViewModel(
     fun setToolsEnabled(enabled: Boolean) {
         setToolsEnabledPref(enabled)
         _state.update { it.copy(toolsEnabled = enabled, message = if (enabled) "Guest agent tools enabled" else "Guest agent tools disabled") }
+    }
+
+    fun setUnrestrictedEnabled(enabled: Boolean) {
+        setUnrestrictedEnabledPref(enabled)
+        _state.update {
+            it.copy(
+                unrestrictedEnabled = enabled,
+                message = if (enabled) {
+                    "Full agent permissions enabled"
+                } else {
+                    "Full agent permissions disabled — unrestricted features are refused"
+                }
+            )
+        }
+    }
+
+    /** Seeds the AndCode source copy into the guest workspace (IO; can take a few seconds). */
+    fun prepareSource() {
+        runBusy {
+            val result = withContext(Dispatchers.IO) { store.engine.prepareSourceWorkspace() }
+            _state.update { it.copy(message = "Source workspace: ${result.toPlainString()}") }
+        }
     }
 
     fun generatePlan() {
@@ -210,6 +243,7 @@ class SelfDevViewModel(
                 activePackages = snapshot.active,
                 auditTail = snapshot.audit,
                 toolsEnabled = isToolsEnabled(),
+                unrestrictedEnabled = isUnrestrictedEnabled(),
                 renderTick = it.renderTick + 1
             )
         }

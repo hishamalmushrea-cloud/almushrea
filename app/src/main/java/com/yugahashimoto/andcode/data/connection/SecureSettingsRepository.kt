@@ -613,6 +613,18 @@ class SecureSettingsRepository(context: Context) :
         set(value) = preferences.edit().putBoolean(KEY_SELF_DEV_TOOLS, value).apply()
 
     /**
+     * Enables the unrestricted permission tier for dynamic features installed or activated
+     * by guest agents: guest-workspace (`/workspace`) file access, device info, USB device
+     * enumeration, and launching installed apps. Default ON at the device owner's explicit
+     * request; the Self-Dev screen toggle turns it off, after which the bridge engine
+     * refuses features declaring those permissions. Still no arbitrary host code execution:
+     * every capability stays behind the closed catalog and tool mediation.
+     */
+    var selfDevUnrestrictedEnabled: Boolean
+        get() = preferences.getBoolean(KEY_SELF_DEV_UNRESTRICTED, true)
+        set(value) = preferences.edit().putBoolean(KEY_SELF_DEV_UNRESTRICTED, value).apply()
+
+    /**
      * Lets `and-code-android` install APKs over Wireless Debugging, which shows no confirmation on
      * the device. A separate user-only opt-in (default OFF) on top of [androidDeviceControlEnabled].
      */
@@ -850,6 +862,7 @@ class SecureSettingsRepository(context: Context) :
         private const val KEY_GUEST_BROWSER_AGENT_CONTROL = "guest_browser_agent_control"
         private const val KEY_ANDROID_DEVICE_CONTROL = "android_device_control"
         private const val KEY_SELF_DEV_TOOLS = "self_dev_tools"
+        private const val KEY_SELF_DEV_UNRESTRICTED = "self_dev_unrestricted"
         private const val KEY_ANDROID_APK_INSTALL = "android_apk_install"
         private const val KEY_ANDROID_AGENT_DISPLAY = "android_agent_display"
         private const val KEY_ROOT_EXEC_MODE = "root_exec_mode"

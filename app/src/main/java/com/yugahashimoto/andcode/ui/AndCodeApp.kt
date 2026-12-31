@@ -2397,6 +2397,8 @@ fun AndCodeApp(
                                                 store = app.selfDevStore,
                                                 isToolsEnabled = { app.preferences.state.value.selfDevToolsEnabled },
                                                 setToolsEnabledPref = app.preferences::setSelfDevToolsEnabled,
+                                                isUnrestrictedEnabled = { app.preferences.state.value.selfDevUnrestrictedEnabled },
+                                                setUnrestrictedEnabledPref = app.preferences::setSelfDevUnrestrictedEnabled,
                                             )
                                         },
                                 )
@@ -2414,6 +2416,8 @@ fun AndCodeApp(
                                 onRollback = selfDevViewModel::rollback,
                                 onDisable = selfDevViewModel::disable,
                                 onToggleTools = selfDevViewModel::setToolsEnabled,
+                                onToggleUnrestricted = selfDevViewModel::setUnrestrictedEnabled,
+                                onPrepareSource = selfDevViewModel::prepareSource,
                                 onFeatureChanged = selfDevViewModel::onFeatureChanged,
                             )
                         }

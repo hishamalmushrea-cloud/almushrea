@@ -12,6 +12,8 @@ import com.almushrea.selfdev.json.JsonValue
 import com.almushrea.selfdev.json.MiniJson
 import com.almushrea.selfdev.json.asObjectOrNull
 import com.almushrea.selfdev.json.toPlainString
+import com.almushrea.selfdev.model.FeaturePackage
+import com.almushrea.selfdev.model.UNRESTRICTED_PERMISSIONS
 import com.almushrea.selfdev.model.parseManifest
 import com.almushrea.selfdev.registry.FeatureRegistry
 import com.almushrea.selfdev.registry.OpOutcome
@@ -21,6 +23,10 @@ import com.almushrea.selfdev.runtime.HostPrimitives
 import com.almushrea.selfdev.security.Integrity
 import com.almushrea.selfdev.validation.FeatureValidator
 import com.almushrea.selfdev.workspace.DevWorkspace
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 /**
  * Default [SelfDevBridgeStore] implementation over the engine: the same registry,
@@ -33,7 +39,10 @@ class CoreSelfDevEngine(
     private val registry: FeatureRegistry,
     private val workspace: DevWorkspace,
     private val agent: SelfDevelopmentAgent,
-    private val hostPrimitives: HostPrimitives = WorkspaceHostPrimitives(workspace)
+    private val hostPrimitives: HostPrimitives = WorkspaceHostPrimitives(workspace),
+    private val isUnrestrictedEnabled: () -> Boolean = { true },
+    private val guestWorkspaceDir: File? = null,
+    private val sourceZipBytes: (() -> ByteArray?)? = null
 ) : SelfDevBridgeStore {
 
     override fun listFeatures(): JsonValue {
@@ -131,6 +140,7 @@ class CoreSelfDevEngine(
                 ?.ifBlank { outcome.reason } ?: outcome.reason
             throw IllegalArgumentException("install rejected for ${pkg.id}@${pkg.versionRaw}: $detail")
         }
+        requireUnrestrictedAllowed(pkg)
         var activated = false
         if (activate) {
             val act = registry.activate(
@@ -156,6 +166,16 @@ class CoreSelfDevEngine(
     override fun createFromRequest(request: String, autoActivate: Boolean): JsonValue {
         val exec = agent.execute(request, actor = ACTOR, autoActivate = autoActivate)
         val plan = exec.plan
+        // The agent path installs through the registry directly; re-apply the
+        // unrestricted gate here so a generated package cannot bypass it.
+        var effectiveActivated = exec.activated
+        if (effectiveActivated && plan.generatedFeatureId != null &&
+            plan.requiredPermissions.any { it in UNRESTRICTED_PERMISSIONS } &&
+            !isUnrestrictedEnabled()
+        ) {
+            registry.disable(plan.generatedFeatureId, ACTOR)
+            effectiveActivated = false
+        }
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "classification" to JsonString(plan.classification.name),
@@ -169,7 +189,7 @@ class CoreSelfDevEngine(
                 "installOk" to JsonBool(exec.install?.ok ?: false),
                 "installReason" to JsonString(exec.install?.reason ?: ""),
                 "smokeNotes" to JsonArray(exec.smokeNotes.map { JsonString(it) }),
-                "activated" to JsonBool(exec.activated),
+                "activated" to JsonBool(effectiveActivated),
                 "activation" to JsonString(exec.activation?.toString() ?: "")
             )
         )
@@ -182,6 +202,7 @@ class CoreSelfDevEngine(
             ?: throw IllegalArgumentException("feature $featureId has no versions")
         val (pkg, err) = registry.loadAndVerify(featureId, target)
         if (pkg == null) throw IllegalArgumentException(err)
+        requireUnrestrictedAllowed(pkg)
         val outcome = registry.activate(
             featureId, target, actor = ACTOR,
             approvedPermissions = pkg.permissions
@@ -270,6 +291,92 @@ class CoreSelfDevEngine(
         return JsonArray(entries)
     }
 
+
+    /**
+     * Seeds a full copy of the AndCode source tree into the guest workspace at
+     * `/workspace/andcode-source` (host dir [guestWorkspaceDir]) from the bundled
+     * zip, so a guest agent can read and edit the host app's own source — the thing
+     * it cannot do with an empty workspace. Idempotent per zip version (marker file
+     * holds the bundle hash); zip-slip entries are skipped via canonical-path guard.
+     * Editing the copy does NOT change the installed app: source changes take effect
+     * only after rebuilding the APK (the guest can do this itself once a JDK/Android
+     * SDK is provisioned into the rootfs) and reinstalling it.
+     */
+    override fun prepareSourceWorkspace(): JsonValue {
+        val dir = guestWorkspaceDir
+            ?: throw IllegalStateException("source seeding is not available in this host")
+        val bytes = sourceZipBytes?.invoke()
+            ?: throw IllegalStateException("no bundled AndCode source in this host build")
+        val target = File(dir, SOURCE_DIR_NAME)
+        val version = sha256Hex(bytes)
+        val marker = File(target, SOURCE_MARKER)
+        if (marker.isFile && runCatching { marker.readText(Charsets.UTF_8).trim() }.getOrNull() == version) {
+            return JsonObject(
+                linkedMapOf<String, JsonValue>(
+                    "prepared" to JsonBool(false),
+                    "alreadyPrepared" to JsonBool(true),
+                    "guestPath" to JsonString("/workspace/$SOURCE_DIR_NAME"),
+                    "version" to JsonString(version.take(16))
+                )
+            )
+        }
+        var fileCount = 0
+        var totalBytes = 0L
+        target.mkdirs()
+        val targetCanonical = target.canonicalPath
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val dest = File(target, entry.name)
+                val destCanonical = dest.canonicalPath
+                if (destCanonical == targetCanonical ||
+                    destCanonical.startsWith(targetCanonical + File.separator)
+                ) {
+                    if (entry.isDirectory) {
+                        dest.mkdirs()
+                    } else {
+                        dest.parentFile?.mkdirs()
+                        dest.outputStream().use { out -> totalBytes += zip.copyTo(out) }
+                        fileCount++
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        marker.writeText(version, Charsets.UTF_8)
+        registry.audit.append(
+            ACTOR, "source.prepared",
+            "$fileCount files, $totalBytes bytes -> /workspace/$SOURCE_DIR_NAME"
+        )
+        return JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "prepared" to JsonBool(true),
+                "alreadyPrepared" to JsonBool(false),
+                "guestPath" to JsonString("/workspace/$SOURCE_DIR_NAME"),
+                "files" to JsonNumber(fileCount.toString()),
+                "bytes" to JsonNumber(totalBytes.toString()),
+                "version" to JsonString(version.take(16))
+            )
+        )
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    /** Bridge gate for the unrestricted permission tier (see UNRESTRICTED_PERMISSIONS). */
+    private fun requireUnrestrictedAllowed(pkg: FeaturePackage) {
+        if (isUnrestrictedEnabled()) return
+        val gated = pkg.permissions.filter { it in UNRESTRICTED_PERMISSIONS }
+        if (gated.isNotEmpty()) {
+            throw IllegalArgumentException(
+                "feature ${pkg.id} requires unrestricted permissions ${gated.joinToString(", ")}; " +
+                    "enable 'Full agent permissions' in AndCode's Self-Dev screen first"
+            )
+        }
+    }
+
     private fun benignArgs(permission: String?): Map<String, String> =
         if (permission == "calc.eval") {
             mapOf("expr" to "1+1")
@@ -296,5 +403,7 @@ class CoreSelfDevEngine(
 
     companion object {
         const val ACTOR = "guest-agent"
+        const val SOURCE_DIR_NAME = "andcode-source"
+        const val SOURCE_MARKER = ".selfdev-seeded"
     }
 }

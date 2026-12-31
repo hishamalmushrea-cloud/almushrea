@@ -30,6 +30,7 @@ interface SelfDevBridgeStore {
     fun rollbackFeature(featureId: String): JsonValue
     fun testFeature(featureId: String, toolName: String?, args: Map<String, String>): JsonValue
     fun auditTail(limit: Int): JsonValue
+    fun prepareSourceWorkspace(): JsonValue
 }
 
 /**
@@ -160,6 +161,7 @@ class SelfDevBridge(
                 stringArgs(args.obj("toolArgs"))
             )
             "auditTail" -> store.auditTail((args["limit"] as? JsonNumber)?.toLongOrNull()?.toInt() ?: 25)
+            "prepareSourceWorkspace" -> store.prepareSourceWorkspace()
             else -> throw IllegalArgumentException("unknown operation: $op")
         }
         return JsonObject(mapOf("ok" to JsonBool(true), "data" to data))
@@ -214,7 +216,7 @@ class SelfDevBridge(
 
         val MUTATING_OPS: Set<String> = setOf(
             "installPackage", "createFromRequest", "activateFeature",
-            "disableFeature", "rollbackFeature", "testFeature"
+            "disableFeature", "rollbackFeature", "testFeature", "prepareSourceWorkspace"
         )
     }
 }
