@@ -64,7 +64,6 @@ class SelfDevViewModel(
     private val _state = MutableStateFlow(
         SelfDevUiState(
             toolsEnabled = isToolsEnabled(),
-            unrestrictedEnabled = isUnrestrictedEnabled(),
             unrestrictedEnabled = isUnrestrictedEnabled()
         )
     )
