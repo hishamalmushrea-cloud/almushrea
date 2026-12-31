@@ -130,3 +130,13 @@ No background work, no wake locks: the engine only runs while the user interacts
 | Audit history rewriting | hash-chained log; `verify()` detects any edit |
 | Version confusion attacks | same id+version with different checksum ⇒ hard conflict rejection |
 | AI provider returning garbage/hostile JSON | same parser+validator gates; fallback to local planner; provider output never trusted |
+
+## Integration status (second pass)
+
+Section 7 above described the planned upstream integration. It has now been
+implemented in-tree: `:core-engine` module, `feature/selfdev` UI + route,
+`and-code-selfdev` MCP bridge (Python asset + `SelfDevBridge`), preference-gated
+from `AndCodeApplication`. See `docs/SELFDEV_INTEGRATION.md` for the file-by-file
+list and the end-to-end OpenCode scenario. Remaining before a release build:
+compile/lint on a machine with Android SDK + Maven access, and on-device smoke
+test (documented in DELIVERY.md).

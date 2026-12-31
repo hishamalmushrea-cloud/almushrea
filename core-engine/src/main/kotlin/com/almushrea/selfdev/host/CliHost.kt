@@ -1,6 +1,8 @@
 package com.almushrea.selfdev.host
 
 import com.almushrea.selfdev.agent.SelfDevelopmentAgent
+import com.almushrea.selfdev.bridge.CoreSelfDevEngine
+import com.almushrea.selfdev.bridge.SelfDevBridge
 import com.almushrea.selfdev.json.JsonObject
 import com.almushrea.selfdev.json.JsonString
 import com.almushrea.selfdev.json.MiniJson
@@ -20,12 +22,13 @@ import java.io.File
  *   agent <root> <workspace> <request...>    run the full self-development cycle
  *   pack <feature.json>                      (re)compute the sha256 checksum of a manifest
  *   audit <root>                             verify the hash-chained audit log, print tail
+ *   bridge <root> <engineWs> <bridgeWs> [s]  run the guest-agent file bridge (MCP backend)
  */
 object CliHost {
     @JvmStatic
     fun main(args: Array<String>) {
         if (args.isEmpty()) {
-            println("usage: boot <root> | agent <root> <workspace> <request...> | pack <file> | audit <root>")
+            println("usage: boot <root> | agent <root> <workspace> <request...> | pack <file> | audit <root> | bridge <root> <engineWs> <bridgeWs> [seconds]")
             return
         }
         when (args[0]) {
@@ -33,6 +36,10 @@ object CliHost {
             "agent" -> agent(File(args[1]), File(args[2]), args.drop(3).joinToString(" "))
             "pack" -> pack(File(args[1]))
             "audit" -> audit(File(args[1]))
+            "bridge" -> bridge(
+                File(args[1]), File(args[2]), File(args[3]),
+                args.getOrNull(4)?.toLongOrNull() ?: 0L
+            )
             else -> println("unknown command: ${args[0]}")
         }
     }
@@ -75,6 +82,33 @@ object CliHost {
         m["checksum"] = JsonString(checksum)
         file.writeText(MiniJson.stringify(JsonObject(m), pretty = true), Charsets.UTF_8)
         println("packed ${file.path} checksum=$checksum")
+    }
+
+
+    /**
+     * Runs the same bridge the Android app launches for guest agents: polls
+     * `<bridgeWs>/.and-code/selfdev-bridge/pending` and executes operations against
+     * the registry. With [maxSeconds] > 0 it stops after that long (for scripts);
+     * otherwise it runs until killed, like the real host loop.
+     */
+    private fun bridge(registryRoot: File, engineWsDir: File, bridgeWorkspaceDir: File, maxSeconds: Long) {
+        val registry = FeatureRegistry(registryRoot)
+        registry.loadActivePackages(actor = "cli-boot")
+        val workspace = DevWorkspace(engineWsDir)
+        val agent = SelfDevelopmentAgent(registry, workspace)
+        val engine = CoreSelfDevEngine(registry, workspace, agent)
+        val bridge = SelfDevBridge(bridgeWorkspaceDir, engine)
+        println("selfdev bridge listening at ${bridge.bridgeDir} (maxSeconds=$maxSeconds)")
+        val deadline = if (maxSeconds > 0) System.currentTimeMillis() + maxSeconds * 1000 else Long.MAX_VALUE
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                bridge.pollOnce()
+            } catch (e: Exception) {
+                println("bridge poll error: ${e.message}")
+            }
+            Thread.sleep(200)
+        }
+        println("selfdev bridge stopped; active=${registry.loadActivePackages(actor = "cli-shutdown").keys}")
     }
 
     private fun audit(root: File) {

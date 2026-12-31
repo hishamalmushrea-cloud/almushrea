@@ -13,6 +13,8 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AndCodeSelfDev"
+rootProject.name = "AndCode"
 include(":app")
+include(":agentdisplay")
+include(":benchmark")
 include(":core-engine")

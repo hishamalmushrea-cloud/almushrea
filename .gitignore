@@ -1,14 +1,25 @@
-*.iml
-.gradle/
 local.properties
-.idea/
+.gradle/
 build/
-*/build/
-captures/
-.externalNativeBuild/
-.cxx/
+*.iml
+.idea/
+__pycache__/
+*.keystore
+*.jks
+.kotlin/
+.worktree/
+.env
 *.apk
 *.aab
+*.hprof
 .DS_Store
+.externalNativeBuild/
+.cxx/
+captures/
+docs/superpowers/
 
+# F-Droid gets no ART profile (docs/RELEASE.md).
+app/src/fdroid*/generated/
+
+# self-dev toolchain (scripts/setup-toolchain.sh)
 .toolchain/

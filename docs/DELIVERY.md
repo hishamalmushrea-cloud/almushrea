@@ -92,3 +92,52 @@ offline local planning is the default. Dynamic features keep working with no net
 3. Add multi-screen navigation inside features (`navigate` already exists in the DSL; the
    renderer currently stays on the entry screen — extend with a screen map in the manifest).
 4. Optional: layer a sandboxed JS engine behind the same permission catalog for richer logic.
+
+---
+
+## Second pass (2026-12-31): integrated into upstream AndCode
+
+The repo root is now the upstream AndCode tree (`e4c280c`, MIT) with the engine
+merged in — see `docs/SELFDEV_INTEGRATION.md` for the full file list and design.
+Headline changes since the first pass:
+
+- `:core-engine` is an upstream Gradle module; `feature/selfdev/` UI (screen,
+  ViewModel, store, renderer) is registered in upstream DI/navigation
+  (`ROUTE_SELFDEV`, drawer row, `AndCodeApplication.selfDevStore`).
+- Real guest-agent bridge: `and-code-selfdev` MCP server (Python asset, seeded
+  into OpenCode/Claude/Antigravity configs by `LocalRuntimeInstaller`) +
+  `SelfDevBridge`/`CoreSelfDevEngine` in `:core-engine`, launched from
+  `AndCodeApplication` beside the schedule/settings bridges, kill-switched by
+  the `selfDevToolsEnabled` preference. The agent can list/get/validate/install/
+  create-from-request/activate/disable/rollback/test/audit — authoring arbitrary
+  `feature.json` packages, not just templates.
+- Verified here: core tests **88/88** (12 new bridge-protocol checks); MCP e2e
+  (`scripts/selfdev_mcp_e2e.py`) **10/10** with the real Kotlin host bridge and
+  the real Python MCP asset, including an agent-authored non-template feature,
+  an Arabic create-from-request, update+rollback, and restart persistence.
+- Gradle/APK build attempted and **failed for environmental reasons only**
+  (distribution + dl.google.com + Maven Central all unreachable: HTTP 000 /
+  SSL handshake terminated; no Android SDK). New upstream Kotlin is
+  syntax-checked (zero syntax errors; remaining diagnostics are unresolved SDK
+  references). `./gradlew :app:assembleDebug`, `spotlessApply detekt`, and an
+  on-device OpenCode session remain to be run on a dev machine.
+- Nothing was pushed in this pass.
+
+---
+
+## Third pass (2026-12-31): final review, commit recreated and pushed
+
+Before pushing, a full audit was run against a fresh upstream clone
+(`e4c280c`): zero upstream files deleted after restoring the 5 tracked docs
+under `docs/superpowers/` (missed by the first vendoring tar); the only
+upstream edits are the 14 additive ones (+110/−1 lines). Core tests re-run
+88/88; MCP e2e re-run 11/11 (now also covering the MCP `ping` method, added
+to the server asset). The integration commit from the previous sandbox
+session was lost in a history reset, so it was recreated on top of the
+foundation commit (`5d35e38`) with identical content plus the docs
+restoration, and pushed to `arena/f7df23a8-almushrea` only — no PR, no merge,
+`main` untouched. Recorded residual risks (see SELFDEV_INTEGRATION.md):
+bridge installs auto-approve the declared (closed-catalog) permissions while
+the Self-Dev tools toggle is on (default on, matching the schedule/settings
+bridges); dynamic features surface in the Self-Dev screen only; real
+OpenCode-on-device and APK-build verification still pending on a dev machine.

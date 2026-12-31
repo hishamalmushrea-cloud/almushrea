@@ -1,6 +1,11 @@
 package com.almushrea.selfdev
 
 import com.almushrea.selfdev.agent.AiProvider
+import com.almushrea.selfdev.bridge.CoreSelfDevEngine
+import com.almushrea.selfdev.bridge.SelfDevBridge
+import com.almushrea.selfdev.json.JsonValue
+import com.almushrea.selfdev.json.obj
+import com.almushrea.selfdev.json.str
 import com.almushrea.selfdev.agent.PlanClassification
 import com.almushrea.selfdev.agent.SelfDevelopmentAgent
 import com.almushrea.selfdev.agent.WorkspaceHostPrimitives
@@ -394,6 +399,140 @@ fun main() {
         logFile.writeText(lines.joinToString("\n") + "\n")
         val reread = AuditLog(logFile) { ++t }
         check("audit-tamper-detected", reread.verify() != null, "verify=${reread.verify()}")
+    }
+
+
+    // ------------------------------------------------------------ SelfDevBridge (guest-agent file protocol)
+    section("SelfDevBridge: guest agent -> host engine over files")
+    run {
+        val bRoot = File(tmpRoot, "bridge-root")
+        val bRegistry = FeatureRegistry(bRoot)
+        val bWs = DevWorkspace(File(tmpRoot, "bridge-engine-ws"))
+        val bAgent = SelfDevelopmentAgent(bRegistry, bWs)
+        val bEngine = CoreSelfDevEngine(bRegistry, bWs, bAgent)
+        var mutEnabled = true
+        var nowMs = 1_700_000_000_000L
+        val bridge = SelfDevBridge(
+            File(tmpRoot, "bridge-guest-ws"), bEngine,
+            isMutationEnabled = { mutEnabled },
+            clock = { nowMs }
+        )
+        fun send(id: String, op: String, args: Map<String, JsonValue>, createdAtMs: Long = nowMs) {
+            val pending = File(bridge.bridgeDir, "pending").apply { mkdirs() }
+            File(pending, "$id.json").writeText(
+                MiniJson.stringify(
+                    JsonObject(
+                        mapOf(
+                            "op" to JsonString(op),
+                            "args" to JsonObject(args),
+                            "createdAtMs" to JsonNumber(createdAtMs.toString())
+                        )
+                    )
+                )
+            )
+            bridge.pollOnce()
+        }
+        fun resp(id: String): Map<String, JsonValue>? =
+            MiniJson.parse(File(bridge.bridgeDir, "responses/$id.json").readText()).asObjectOrNull()
+        fun respOk(id: String): Boolean = (resp(id)?.get("ok") as? JsonBool)?.value == true
+        fun respData(id: String): Map<String, JsonValue>? = resp(id)?.obj("data")
+        fun respError(id: String): String? = resp(id)?.str("error")
+
+        // validatePackage (read-only)
+        val validJson = pkgJson("bridge-demo", "1.0.0", "Bridge Demo")
+        send("r-validate", "validatePackage", mapOf("packageJson" to JsonString(validJson)))
+        check("bridge-validate-ok", respOk("r-validate") &&
+            (respData("r-validate")?.get("valid") as? JsonBool)?.value == true, "${resp("r-validate")}")
+
+        // installPackage with a brand-new feature type authored by hand (not a template),
+        // checksum deliberately omitted: the packager recomputes it.
+        val pomoUi = """{"type":"column","children":[{"type":"text","text":"Pomodoro","props":{"bindState":"seconds"}},{"type":"button","text":"Start 25:00","onClick":[{"do":"increment","key":"seconds","by":1500},{"do":"toast","text":"Focus started"}]}]}"""
+        val pomoTools = """[{"name":"files.list","description":"list engine workspace","permission":"files.list:workspace","script":[{"do":"host","name":"files.list","args":{"path":"","sort":"asc"},"into":"entries"},{"do":"set","key":"result","value":{"${'$'}state":"entries"}}]}]"""
+        val pomoFull = pkgJson(
+            "pomodoro-timer", "1.0.0", "Pomodoro Timer",
+            perms = listOf("ui.render", "files.list:workspace", "state.persist"),
+            ui = pomoUi, tools = pomoTools,
+            initialState = """{"seconds":0,"entries":[]}"""
+        )
+        val pomoObj = MiniJson.parse(pomoFull).asObjectOrNull() ?: error("pomo parse")
+        val pomoNoChecksum = MiniJson.stringify(JsonObject(pomoObj.filterKeys { it != "checksum" }))
+        send(
+            "r-install", "installPackage",
+            mapOf("packageJson" to JsonString(pomoNoChecksum), "activate" to JsonBool(true))
+        )
+        check("bridge-install-agent-authored", respOk("r-install") &&
+            (respData("r-install")?.get("activated") as? JsonBool)?.value == true, "${resp("r-install")}")
+        check("bridge-install-active", bRegistry.activeVersionOf("pomodoro-timer") == "1.0.0")
+
+        // testFeature invokes the declared tool against the real engine workspace.
+        bWs.writeText("notes.txt", "hello")
+        send(
+            "r-test", "testFeature",
+            mapOf(
+                "featureId" to JsonString("pomodoro-timer"),
+                "toolName" to JsonString("files.list"),
+                "toolArgs" to JsonObject(mapOf("path" to JsonString("")))
+            )
+        )
+        val testOutputs = respData("r-test")?.obj("outputs")
+        check("bridge-test-tool", respOk("r-test") &&
+            (testOutputs?.str("files.list") ?: "").contains("notes.txt"), "${resp("r-test")}")
+
+        // createFromRequest: NL -> local planner -> activated, all through the bridge.
+        send(
+            "r-create", "createFromRequest",
+            mapOf(
+                "request" to JsonString("اضف اله حاسبه بسيطه"),
+                "autoActivate" to JsonBool(true)
+            )
+        )
+        check("bridge-create-from-request", respOk("r-create") &&
+            respData("r-create")?.str("classification") == "DYNAMIC" &&
+            (respData("r-create")?.get("activated") as? JsonBool)?.value == true, "${resp("r-create")}")
+
+        // Update to v1.1.0 then roll back, both via bridge ops.
+        val pomoV2 = pkgJson(
+            "pomodoro-timer", "1.1.0", "Pomodoro Timer",
+            perms = listOf("ui.render", "files.list:workspace", "state.persist"),
+            ui = pomoUi, tools = pomoTools,
+            initialState = """{"seconds":0,"entries":[]}""", desc = "v2"
+        )
+        send("r-install2", "installPackage", mapOf("packageJson" to JsonString(pomoV2), "activate" to JsonBool(true)))
+        check("bridge-update-v2", respOk("r-install2") && bRegistry.activeVersionOf("pomodoro-timer") == "1.1.0")
+        send("r-rollback", "rollbackFeature", mapOf("featureId" to JsonString("pomodoro-timer")))
+        check("bridge-rollback", respOk("r-rollback") && bRegistry.activeVersionOf("pomodoro-timer") == "1.0.0",
+            "active=${bRegistry.activeVersionOf("pomodoro-timer")}")
+
+        // Expired requests are dropped, never executed late.
+        val expiredJson = pkgJson("expired-feature", "1.0.0", "Expired")
+        send(
+            "r-expired", "installPackage",
+            mapOf("packageJson" to JsonString(expiredJson), "activate" to JsonBool(true)),
+            createdAtMs = nowMs - 200_000L
+        )
+        check("bridge-expired-dropped", !respOk("r-expired") &&
+            (respError("r-expired") ?: "").contains("expired") &&
+            bRegistry.feature("expired-feature") == null, "${resp("r-expired")}")
+
+        // Kill switch: mutations refused while disabled, reads still work.
+        mutEnabled = false
+        send("r-blocked", "installPackage", mapOf("packageJson" to JsonString(expiredJson)))
+        check("bridge-mutation-kill-switch", !respOk("r-blocked") &&
+            (respError("r-blocked") ?: "").contains("disabled"), "${resp("r-blocked")}")
+        send("r-list", "listFeatures", emptyMap())
+        check("bridge-list-while-disabled", respOk("r-list"), "${resp("r-list")}")
+        mutEnabled = true
+
+        // Malformed request file -> error response, bridge survives.
+        val pendingDir = File(bridge.bridgeDir, "pending").apply { mkdirs() }
+        File(pendingDir, "r-malformed.json").writeText("{oops")
+        bridge.pollOnce()
+        check("bridge-malformed-handled", !respOk("r-malformed") &&
+            (respError("r-malformed") ?: "").contains("Malformed"), "${resp("r-malformed")}")
+
+        // disableFeature via bridge.
+        send("r-disable", "disableFeature", mapOf("featureId" to JsonString("pomodoro-timer")))
+        check("bridge-disable", respOk("r-disable") && bRegistry.activeVersionOf("pomodoro-timer") == null)
     }
 
     section("SUMMARY")
