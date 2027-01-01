@@ -65,6 +65,10 @@ import java.util.concurrent.TimeUnit
  * - Plain termux_run_command is fire-and-forget; termux_job_* tools return
  *   results via files in the job directory (Termux needs storage access).
  */
+// Single dispatch facade for all 70 external-env tools; splitting by tool group
+// already happened (dispatch* functions), so the remaining size is the catalog
+// itself, not tangled logic. Acknowledged here instead of a baseline entry.
+@Suppress("LargeClass")
 class AndroidEnvExecutor(context: Context) : EnvExecutor {
     private val appContext = context.applicationContext
     private val guestWorkspaceDir = File(appContext.filesDir, "runtime/workspace")

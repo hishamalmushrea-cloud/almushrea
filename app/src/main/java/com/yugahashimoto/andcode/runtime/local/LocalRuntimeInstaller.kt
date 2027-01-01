@@ -18,6 +18,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+// Upstream installer facade (provisioning, updates, MCP wiring); ktlint's
+// line-wrapping expansion pushed it over Detekt's LargeClass threshold.
+// Acknowledged here instead of a baseline entry.
+@Suppress("LargeClass")
 class LocalRuntimeInstaller(
     private val context: Context,
     private val runtimeDirectory: File,
