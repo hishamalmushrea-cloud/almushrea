@@ -339,38 +339,38 @@ object ClaudeCodeInstaller {
         val prootTmp = File(runtimeDirectory, "proot-tmp").apply { mkdirs() }
         // Deliberately not a login shell: /etc/profile.d narrows PATH to the OpenCode
         // set, and apk would then be unreachable.
-        val process =
-            ProcessBuilder(
-                listOf(
-                    suite.proot.absolutePath,
-                    "--kill-on-exit",
-                    "--link2symlink",
-                    "-0",
-                    "-r",
-                    rootfs.absolutePath,
-                    "-b",
-                    "/dev",
-                    "-b",
-                    "/proc",
-                    "-b",
-                    "/sys",
-                    "-b",
-                    "/system",
-                    "-w",
-                    "/root",
-                    "/bin/sh",
-                    "-c",
-                    script,
-                ),
-            ).redirectErrorStream(true)
-                .redirectOutput(
-                    if (append) ProcessBuilder.Redirect.appendTo(log) else ProcessBuilder.Redirect.to(log),
-                )
-                .apply {
-                    environment().clear()
-                    environment().putAll(localRuntimeEnvironment(suite.environment(), prootTmp))
-                }
-                .start()
+        val process = ProcessBuilder(
+            listOf(
+                suite.proot.absolutePath,
+                "--kill-on-exit",
+                "--link2symlink",
+                "-0",
+                "-r",
+                rootfs.absolutePath,
+                "-b",
+                "/dev",
+                "-b",
+                "/proc",
+                "-b",
+                "/sys",
+                "-b",
+                "/system",
+                "-w",
+                "/root",
+                "/bin/sh",
+                "-c",
+                script,
+            ),
+        )
+            .redirectErrorStream(true)
+            .redirectOutput(
+                if (append) ProcessBuilder.Redirect.appendTo(log) else ProcessBuilder.Redirect.to(log),
+            )
+            .apply {
+                environment().clear()
+                environment().putAll(localRuntimeEnvironment(suite.environment(), prootTmp))
+            }
+            .start()
         if (!process.waitFor(timeoutMinutes, TimeUnit.MINUTES)) {
             process.destroyForcibly()
             process.waitFor(5, TimeUnit.SECONDS)

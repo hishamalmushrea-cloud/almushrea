@@ -1,6 +1,6 @@
 package com.almushrea.selfdev.env
 
-/**
+/*
  * Pure USB session/disconnect and raw-tool conflict policies (Phase 2.2).
  *
  * The Android shell owns broadcasts and transfers; these pure functions own

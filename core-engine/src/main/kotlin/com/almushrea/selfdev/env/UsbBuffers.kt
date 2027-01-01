@@ -1,6 +1,6 @@
 package com.almushrea.selfdev.env
 
-/**
+/*
  * Byte helpers for the USB raw layer: hex encoding for MCP arguments/results
  * and a capped, thread-safe receive buffer for streaming sessions.
  *
