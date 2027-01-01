@@ -129,13 +129,13 @@ object UsbCoreService {
                 )
             )
         }
-        val raw = runCatching { device.rawDescriptors }.getOrNull()
+        // Note: raw descriptor bytes are not exposed by Android's public API
+        // (UsbDevice.getRawDescriptors is not in the SDK stubs); the interface/
+        // endpoint structure above is derived from the descriptors by the system.
         return JsonObject(
             LinkedHashMap<String, JsonValue>().apply {
                 putAll(deviceSnapshot(device, manager).toJson().entries)
                 put("interfaces", JsonArray(interfaces))
-                put("rawDescriptorBytes", JsonNumber((raw?.size ?: 0).toString()))
-                put("rawDescriptorsHex", JsonString(raw?.let { usbHexEncode(it) } ?: ""))
                 put("profile", profileJson(profile))
             }
         )
@@ -637,8 +637,11 @@ object UsbCoreService {
                     session.lastError = "streaming receive queue failed"
                     break
                 }
-                val completed = session.connection.requestWait(request, READ_POLL_MS)
-                if (!completed) continue
+                // requestWait(timeout) blocks until a queued request completes
+                // (returns it) or the timeout elapses (returns null). This loop
+                // keeps exactly one request outstanding on this connection.
+                val completedRequest = session.connection.requestWait(READ_POLL_MS)
+                if (completedRequest == null) continue
                 buffer.rewind()
                 val count = buffer.remaining()
                 if (count > 0) {

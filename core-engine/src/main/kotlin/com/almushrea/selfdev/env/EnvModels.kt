@@ -98,7 +98,8 @@ val ENV_TOOLS: List<EnvToolDef> = listOf(
         "usb_inspect", EnvCapability.USB, false,
         "Full descriptor view of one USB device (selector: deviceName or VID:PID): every " +
             "interface with its endpoints (address, direction, transfer type, max packet " +
-            "size, interval), raw descriptor bytes, serial number when permitted, and the " +
+            "size, interval) as derived from the device descriptors, serial number " +
+            "when permitted, and the " +
             "matched profile. Opens no connection."
     ),
     EnvToolDef(

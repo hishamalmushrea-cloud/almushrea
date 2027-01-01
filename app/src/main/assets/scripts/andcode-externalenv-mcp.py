@@ -178,7 +178,7 @@ TOOLS = [
     ),
     _tool(
         "usb_inspect",
-        "Full descriptor view of one device (selector = deviceName path or VID:PID hex): all interfaces and endpoints (address, direction, transfer type, max packet, interval), raw descriptors hex, profile. No connection opened.",
+        "Full descriptor view of one device (selector = deviceName path or VID:PID hex): all interfaces and endpoints (address, direction, transfer type, max packet, interval) as derived from descriptors, profile. No connection opened.",
         {"selector": _S},
         ["selector"],
     ),

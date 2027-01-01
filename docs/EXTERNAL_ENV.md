@@ -84,7 +84,7 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
 | `adb_install` | ADB | Push APK to `/data/local/tmp` + `pm install -r`. |
 | `adb_input` | ADB | `tap` / `swipe` / `text` / `keyevent` input injection. |
 | `usb_devices` | USB | Enriched enumeration: VID/PID, names, serial (when permitted), classes, permission, profile, interface/endpoint counts. |
-| `usb_inspect` | USB | Full interfaces/endpoints/descriptors for one device (no connection opened). |
+| `usb_inspect` | USB | Full interfaces/endpoints for one device (structure derived from descriptors; raw descriptor bytes are not exposed by Android's public API). No connection opened. |
 | `usb_capabilities` | USB | Matched profile, endpoint inventory, supportedNow + limitations. |
 | `usb_request_permission` | USB | Android system dialog; waits up to timeoutMs (default 120 s) for the user's answer. |
 | `usb_open` | USB | Open connection → sessionId (permission required first). |
