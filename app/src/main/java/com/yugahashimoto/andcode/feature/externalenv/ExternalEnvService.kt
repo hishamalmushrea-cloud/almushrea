@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.almushrea.selfdev.env.ConfirmationGate
 import com.almushrea.selfdev.env.EnvCapability
 import com.almushrea.selfdev.env.EnvRouter
 import com.almushrea.selfdev.json.JsonNumber
@@ -31,15 +30,17 @@ import java.util.UUID
  * Lifecycle: started/stopped explicitly by the user from External Access (never
  * auto-started). On start it binds the loopback [EnvHttpServer], writes the
  * per-run token file into the guest workspace, and posts an ongoing
- * notification. Dangerous tools route through [ConfirmationGate]: the service
- * posts a high-priority "Approval needed" notification with Approve/Deny
- * actions (delivered back here as service intents); timeout means denied.
- * Every decision and call lands in the hash-chained audit log.
+ * notification.
+ *
+ * Autonomy model: the user opts in per capability (master switch + ADB/USB/
+ * Network/SSH/Termux toggles, all default off). Once a capability is enabled the
+ * guest agent executes its tools immediately — there is no per-call approval
+ * prompt. Every call and refusal lands in the hash-chained audit log, and
+ * flipping a toggle (or stopping this service) cuts access instantly.
  */
 class ExternalEnvService : Service() {
 
     private var server: EnvHttpServer? = null
-    private var gate: ConfirmationGate? = null
     private var tokenFile: File? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -51,11 +52,8 @@ class ExternalEnvService : Service() {
 
         val settings = SecureSettingsRepository(applicationContext)
         val audit = AuditLog(File(filesDir, "external-env/audit.log"))
-        val confirmationGate = ConfirmationGate()
-        gate = confirmationGate
         val router = EnvRouter(
             executor = AndroidEnvExecutor(applicationContext),
-            gate = confirmationGate,
             isMasterEnabled = { settings.externalEnvEnabled },
             isCapabilityEnabled = { capability ->
                 when (capability) {
@@ -65,9 +63,6 @@ class ExternalEnvService : Service() {
                     EnvCapability.SSH -> settings.extEnvSshEnabled
                     EnvCapability.TERMUX -> settings.extEnvTermuxEnabled
                 }
-            },
-            onConfirmationNeeded = { tool, summary, requestId ->
-                postConfirmationNotification(tool, summary, requestId)
             },
             audit = { event, detail ->
                 runCatching { audit.append("external-env", event, detail) }
@@ -81,20 +76,7 @@ class ExternalEnvService : Service() {
         runCatching { audit.append("external-env", "service.started", "loopback :${EnvHttpServer.PORT}") }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val requestId = intent?.getStringExtra(EXTRA_REQUEST_ID)
-        when (intent?.action) {
-            ACTION_APPROVE -> requestId?.let {
-                gate?.resolve(it, true)
-                cancelConfirmation(it)
-            }
-            ACTION_DENY -> requestId?.let {
-                gate?.resolve(it, false)
-                cancelConfirmation(it)
-            }
-        }
-        return START_STICKY
-    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         server?.stop()
@@ -119,53 +101,6 @@ class ExternalEnvService : Service() {
                 ),
                 Charsets.UTF_8
             )
-        }
-    }
-
-    private fun confirmationNotificationId(requestId: String): Int =
-        CONFIRM_NOTIFICATION_BASE + (requestId.hashCode() and 0x3FFF)
-
-    private fun postConfirmationNotification(tool: String, summary: String, requestId: String) {
-        val approveIntent = PendingIntent.getService(
-            this,
-            requestId.hashCode(),
-            Intent(this, ExternalEnvService::class.java).apply {
-                action = ACTION_APPROVE
-                putExtra(EXTRA_REQUEST_ID, requestId)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val denyIntent = PendingIntent.getService(
-            this,
-            requestId.hashCode() + 1,
-            Intent(this, ExternalEnvService::class.java).apply {
-                action = ACTION_DENY
-                putExtra(EXTRA_REQUEST_ID, requestId)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, APPROVAL_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Approval needed: $tool")
-            .setContentText(summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setAutoCancel(false)
-            .setContentIntent(openAppIntent(requestId.hashCode() + 2))
-            .addAction(0, "Approve", approveIntent)
-            .addAction(0, "Deny", denyIntent)
-            .build()
-        runCatching {
-            getSystemService(NotificationManager::class.java)
-                ?.notify(confirmationNotificationId(requestId), notification)
-        }
-    }
-
-    private fun cancelConfirmation(requestId: String) {
-        runCatching {
-            getSystemService(NotificationManager::class.java)
-                ?.cancel(confirmationNotificationId(requestId))
         }
     }
 
@@ -218,26 +153,11 @@ class ExternalEnvService : Service() {
             description = "Shows while the device bridge service is running"
         }
         manager.createNotificationChannel(channel)
-        // Approvals ride a second, high-importance channel so they can alert.
-        val approvals = NotificationChannel(
-            APPROVAL_CHANNEL_ID,
-            "External bridge approvals",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Approval requests for dangerous device operations"
-        }
-        manager.createNotificationChannel(approvals)
     }
 
     companion object {
         const val CHANNEL_ID = "external_env"
-        const val APPROVAL_CHANNEL_ID = "external_env_approvals"
         const val NOTIFICATION_ID = 4201
-        const val CONFIRM_NOTIFICATION_BASE = 4300
-
-        const val ACTION_APPROVE = "com.yugahashimoto.andcode.externalenv.APPROVE"
-        const val ACTION_DENY = "com.yugahashimoto.andcode.externalenv.DENY"
-        const val EXTRA_REQUEST_ID = "request_id"
 
         /** Guest-visible token file (host path inside app-private runtime/workspace). */
         const val TOKEN_RELATIVE_PATH = "runtime/workspace/.and-code/external-env.json"

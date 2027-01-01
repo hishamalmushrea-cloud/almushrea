@@ -132,9 +132,11 @@ fun ExternalEnvScreen(
                 "Connect the in-app agent to the world outside its sandbox. " +
                     "A native bridge service (outside PRoot) exposes tools over a " +
                     "loopback-only MCP server: ADB devices, USB enumeration, LAN " +
-                    "discovery, SSH, and Termux. Everything is off by default; " +
-                    "dangerous operations (adb shell, install, port scan, ssh) " +
-                    "additionally pop an on-device Approve/Deny prompt per call.",
+                    "discovery, SSH, and Termux. Everything is off by default. " +
+                    "Once you enable a capability, the agent acts on its own " +
+                    "within it — no per-operation confirmation — and every call " +
+                    "is recorded in the audit log below. Turning the master " +
+                    "switch off stops everything immediately.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(16.dp))
@@ -145,7 +147,7 @@ fun ExternalEnvScreen(
                 checked = state.externalEnvEnabled,
                 onChecked = { applyMaster(it) }
             )
-            CapabilityRow("ADB devices", "adb tools (shell/install need approval)", state.extEnvAdbEnabled) {
+            CapabilityRow("ADB devices", "adb tools (connect, shell, install, input)", state.extEnvAdbEnabled) {
                 preferences.setExtEnvAdbEnabled(it)
             }
             CapabilityRow("USB access", "USB/OTG device enumeration", state.extEnvUsbEnabled) {
@@ -154,7 +156,7 @@ fun ExternalEnvScreen(
             CapabilityRow("Network", "LAN scan, ping, port scan, Wake-on-LAN", state.extEnvNetworkEnabled) {
                 preferences.setExtEnvNetworkEnabled(it)
             }
-            CapabilityRow("SSH", "ssh_exec on other hosts (approval required)", state.extEnvSshEnabled) {
+            CapabilityRow("SSH", "ssh_exec on other hosts", state.extEnvSshEnabled) {
                 preferences.setExtEnvSshEnabled(it)
             }
             CapabilityRow("Termux API", "dispatch commands into Termux if installed", state.extEnvTermuxEnabled) {

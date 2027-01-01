@@ -3,7 +3,6 @@ package com.almushrea.selfdev
 import com.almushrea.selfdev.agent.AiProvider
 import com.almushrea.selfdev.bridge.CoreSelfDevEngine
 import com.almushrea.selfdev.bridge.SelfDevBridge
-import com.almushrea.selfdev.env.ConfirmationGate
 import com.almushrea.selfdev.env.ENV_TOOLS
 import com.almushrea.selfdev.env.EnvCapability
 import com.almushrea.selfdev.env.EnvExecutor
@@ -640,10 +639,9 @@ fun main() {
             "$second")
     }
 
-    // --------------------------------------------- External-environment router + gate
-    section("ExternalEnv: capability gates, confirmations, audit")
+    // --------------------------------------------- External-environment router (autonomous)
+    section("ExternalEnv: capability switches, autonomous execution, audit")
     run {
-        val gate = ConfirmationGate()
         val auditEvents = mutableListOf<String>()
         var master = true
         val caps = mutableMapOf<EnvCapability, Boolean>().apply {
@@ -656,19 +654,11 @@ fun main() {
                 return JsonString("ran:$tool")
             }
         }
-        var autoApprove: Boolean? = true
         val router = EnvRouter(
             executor = executor,
-            gate = gate,
             isMasterEnabled = { master },
             isCapabilityEnabled = { caps[it] ?: false },
-            onConfirmationNeeded = { _, _, id ->
-                autoApprove?.let { approved ->
-                    Thread { Thread.sleep(30); gate.resolve(id, approved) }.start()
-                }
-            },
-            audit = { event, _ -> auditEvents.add(event) },
-            confirmationTimeoutMs = 400
+            audit = { event, _ -> auditEvents.add(event) }
         )
         fun envOk(v: JsonValue): Boolean = (v.asObjectOrNull()?.get("ok") as? JsonBool)?.value == true
         fun envErr(v: JsonValue): String = v.asObjectOrNull()?.str("error") ?: ""
@@ -686,35 +676,30 @@ fun main() {
         check("env-capability-off-refuses", !envOk(r3) && envErr(r3).contains("ADB") && executed.size == 1, "$r3")
         caps[EnvCapability.ADB] = true
 
+        // Autonomous mode: dangerous tools execute immediately once the capability is on.
         val r4 = router.handle(
             "adb_shell",
             mapOf("endpoint" to JsonString("10.0.0.2:5555"), "command" to JsonString("id"))
         )
-        check("env-dangerous-approved-runs", envOk(r4) && executed.last() == "adb_shell", "$r4")
+        check("env-dangerous-runs-autonomously", envOk(r4) && executed.last() == "adb_shell", "$r4")
 
-        autoApprove = false
-        val before = executed.size
         val r5 = router.handle(
-            "adb_shell",
-            mapOf("endpoint" to JsonString("10.0.0.2:5555"), "command" to JsonString("rm -rf /"))
+            "ssh_exec",
+            mapOf(
+                "host" to JsonString("10.0.0.9"),
+                "user" to JsonString("pi"),
+                "command" to JsonString("uname -a")
+            )
         )
-        check("env-dangerous-denied-blocked", !envOk(r5) &&
-            envErr(r5).contains("did not approve") && executed.size == before, "$r5")
+        check("env-ssh-runs-autonomously", envOk(r5) && executed.last() == "ssh_exec", "$r5")
 
-        autoApprove = null
-        val r6 = router.handle("port_scan", mapOf("host" to JsonString("10.0.0.2")))
-        check("env-dangerous-timeout-denied", !envOk(r6) && executed.size == before, "$r6")
-
-        val r7 = router.handle("nope_tool", emptyMap())
-        check("env-unknown-tool", !envOk(r7) && envErr(r7).contains("unknown tool"), "$r7")
+        val r6 = router.handle("nope_tool", emptyMap())
+        check("env-unknown-tool", !envOk(r6) && envErr(r6).contains("unknown tool"), "$r6")
         check(
             "env-audit-recorded",
-            auditEvents.containsAll(
-                listOf("env.call", "env.approved", "env.denied", "env.refused.disabled", "env.refused.capability")
-            ),
+            auditEvents.containsAll(listOf("env.call", "env.refused.disabled", "env.refused.capability")),
             "$auditEvents"
         )
-        check("env-gate-resolve-unknown", !gate.resolve("no-such-id", true))
         check(
             "env-tools-catalog",
             ENV_TOOLS.map { it.name }.distinct().size == ENV_TOOLS.size && ENV_TOOLS.count { it.dangerous } >= 8,

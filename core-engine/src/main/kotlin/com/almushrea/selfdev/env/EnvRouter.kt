@@ -6,15 +6,18 @@ import com.almushrea.selfdev.json.JsonString
 import com.almushrea.selfdev.json.JsonValue
 import com.almushrea.selfdev.json.str
 import com.almushrea.selfdev.json.toPlainString
-import java.util.UUID
 
 /**
  * Executes external-environment tools behind the user's switches.
  *
  * [EnvExecutor] is the Android shell's implementation (ADB/USB/network/SSH/Termux
  * against device APIs). This router owns policy, identically on every host:
- * master switch → per-capability switch → per-call confirmation for dangerous
- * tools → execution. Every decision and call is audit-logged via [audit].
+ * master switch → per-capability switch → execute. That is the whole gate, by
+ * design: the user opts in per capability once (External Access screen), and the
+ * guest agent then acts **autonomously** — no per-call confirmation prompt.
+ * Every executed call and every refusal is audit-logged via [audit] with a
+ * one-line summary, so activity stays reviewable after the fact; flipping a
+ * switch off is the instant kill switch.
  *
  * Responses use the bridge envelope `{ok:true,data}` / `{ok:false,error}` so the
  * guest proxy can surface both uniformly.
@@ -25,12 +28,9 @@ interface EnvExecutor {
 
 class EnvRouter(
     private val executor: EnvExecutor,
-    private val gate: ConfirmationGate,
     private val isMasterEnabled: () -> Boolean,
     private val isCapabilityEnabled: (EnvCapability) -> Boolean,
-    private val onConfirmationNeeded: (tool: String, summary: String, requestId: String) -> Unit,
-    private val audit: (event: String, detail: String) -> Unit = { _, _ -> },
-    private val confirmationTimeoutMs: Long = CONFIRMATION_TIMEOUT_MS
+    private val audit: (event: String, detail: String) -> Unit = { _, _ -> }
 ) {
 
     fun handle(tool: String, args: Map<String, JsonValue>): JsonValue {
@@ -50,25 +50,9 @@ class EnvRouter(
                     "AndCode → External Access → ${def.capability.displayName}."
             )
         }
-        if (def.dangerous) {
-            val summary = summarize(tool, args)
-            val requestId = UUID.randomUUID().toString()
-            val approved = gate.awaitApproval(requestId, confirmationTimeoutMs) {
-                onConfirmationNeeded(tool, summary, requestId)
-            }
-            audit(
-                if (approved) "env.approved" else "env.denied",
-                "$tool $summary"
-            )
-            if (!approved) {
-                return errorJson(
-                    "user did not approve $tool (denied or timed out); nothing was executed"
-                )
-            }
-        }
         return try {
             val data = executor.execute(tool, args)
-            audit("env.call", tool)
+            audit("env.call", summarize(tool, args))
             JsonObject(mapOf("ok" to JsonBool(true), "data" to data))
         } catch (e: IllegalArgumentException) {
             errorJson(e.message ?: "invalid arguments for $tool")
@@ -77,7 +61,7 @@ class EnvRouter(
         }
     }
 
-    /** One-line human-readable summary of a call, for the approval prompt and audit. */
+    /** One-line human-readable summary of a call, used for the audit log. */
     fun summarize(tool: String, args: Map<String, JsonValue>): String {
         val interesting = listOf(
             "endpoint", "host", "port", "command", "path", "localPath", "remotePath",
@@ -98,11 +82,6 @@ class EnvRouter(
                 "error" to JsonString(message)
             )
         )
-
-    companion object {
-        /** Approval window: long enough to notice a notification and tap, short enough to fail closed. */
-        const val CONFIRMATION_TIMEOUT_MS = 120_000L
-    }
 }
 
 /** Convenience accessor used by executors to pull a required string argument. */

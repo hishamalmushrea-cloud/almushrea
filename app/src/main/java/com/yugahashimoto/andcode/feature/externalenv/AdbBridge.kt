@@ -129,9 +129,9 @@ private class EnvAdbManager(
  * file-transfer protocol (SEND/DATA/DONE, RECV) is implemented here over the
  * library's stream API.
  *
- * Dangerous operations (shell/push/pull/install/input) are confirmation-gated by
- * the router before they reach this class; connecting and pairing are not, but
- * pairing/connecting still requires the target user's presence (pairing code or
+ * The router's capability switches gate every operation; within the enabled ADB
+ * capability the agent acts autonomously (this class is only reached then).
+ * Pairing/connecting still requires the target user's presence (pairing code or
  * the "Allow USB debugging?" prompt on the target device).
  */
 class AdbBridge(context: Context) {

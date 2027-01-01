@@ -30,9 +30,9 @@ import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier
 
 /**
- * Android implementation of every external-environment tool. Policy (capability
- * switches, approvals, audit) lives in the core [com.almushrea.selfdev.env.EnvRouter];
- * this class only executes. Filesystem paths in tool arguments are guest-workspace
+ * Android implementation of every external-environment tool. Policy (master and
+ * capability switches, audit) lives in the core [com.almushrea.selfdev.env.EnvRouter];
+ * this class only executes, autonomously, once the user has enabled the capability. Filesystem paths in tool arguments are guest-workspace
  * relative (e.g. "build/app.apk" means /workspace/build/app.apk) and are resolved
  * through [DevWorkspace] so they can never escape the guest workspace.
  *

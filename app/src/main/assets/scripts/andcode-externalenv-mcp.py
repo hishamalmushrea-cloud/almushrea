@@ -12,9 +12,9 @@ private storage), so they cannot call the bridge.
 Tools: adb_devices/connect/pair/disconnect/shell/push/pull/install/input,
 usb_devices, network_scan, port_scan, ping, bluetooth_devices, wake_on_lan,
 ssh_exec, termux_status, termux_run_command. Every capability is behind a
-user toggle in AndCode → External Access; dangerous tools additionally need
-a per-call on-device approval (a notification with Approve/Deny). There is
-no way — and intentionally no attempt — to bypass those gates from here.
+user toggle in AndCode → External Access. Once the user enables a capability
+the agent acts autonomously within it — no per-call confirmation — and every
+call is recorded in the on-device audit log.
 
 Speaks MCP over stdio (newline-delimited JSON-RPC), same shape as the other
 built-in AndCode guest servers. Bridge protocol envelope (both directions):
@@ -131,31 +131,31 @@ TOOLS = [
     ),
     _tool(
         "adb_shell",
-        "Run a shell command on a connected device (endpoint host:port) and return output. Requires on-device user approval.",
+        "Run a shell command on a connected device (endpoint host:port) and return output.",
         {"endpoint": _S, "command": _S},
         ["endpoint", "command"],
     ),
     _tool(
         "adb_push",
-        "Push a file from the guest workspace (localPath like 'notes/x.apk' under /workspace) to remotePath on the device. Requires approval.",
+        "Push a file from the guest workspace (localPath like 'notes/x.apk' under /workspace) to remotePath on the device.",
         {"endpoint": _S, "localPath": _S, "remotePath": _S},
         ["endpoint", "localPath", "remotePath"],
     ),
     _tool(
         "adb_pull",
-        "Pull remotePath from a connected device into the guest workspace at localPath. Requires approval.",
+        "Pull remotePath from a connected device into the guest workspace at localPath.",
         {"endpoint": _S, "remotePath": _S, "localPath": _S},
         ["endpoint", "remotePath", "localPath"],
     ),
     _tool(
         "adb_install",
-        "Install an APK from the guest workspace (localPath) onto a connected device. Requires approval.",
+        "Install an APK from the guest workspace (localPath) onto a connected device.",
         {"endpoint": _S, "localPath": _S},
         ["endpoint", "localPath"],
     ),
     _tool(
         "adb_input",
-        "Send input to a connected device. type=tap (x,y) | swipe (x,y,x2,y2,durationMs) | text (text) | keyevent (keycode). Requires approval.",
+        "Send input to a connected device. type=tap (x,y) | swipe (x,y,x2,y2,durationMs) | text (text) | keyevent (keycode).",
         {
             "endpoint": _S,
             "type": _S,
@@ -181,7 +181,7 @@ TOOLS = [
     ),
     _tool(
         "port_scan",
-        "TCP connect-scan a host (ports: '22,80,443' or '1-1024', capped). Requires on-device user approval.",
+        "TCP connect-scan a host (ports: '22,80,443' or '1-1024', capped).",
         {"host": _S, "ports": _S},
         ["host"],
     ),
@@ -198,13 +198,13 @@ TOOLS = [
     ),
     _tool(
         "wake_on_lan",
-        "Send a Wake-on-LAN magic packet to a MAC address (e.g. AA:BB:CC:DD:EE:FF). Requires approval.",
+        "Send a Wake-on-LAN magic packet to a MAC address (e.g. AA:BB:CC:DD:EE:FF).",
         {"mac": _S},
         ["mac"],
     ),
     _tool(
         "ssh_exec",
-        "Run a command over SSH on another host. Auth: password, or keyPath (path inside /workspace). Optional expectedFingerprint (SHA256 base64) pins the host key. Requires approval.",
+        "Run a command over SSH on another host. Auth: password, or keyPath (path inside /workspace). Optional expectedFingerprint (SHA256 base64) pins the host key.",
         {
             "host": _S,
             "port": _I,
@@ -223,7 +223,7 @@ TOOLS = [
     ),
     _tool(
         "termux_run_command",
-        "Dispatch a shell command into Termux via RUN_COMMAND intent (fire-and-forget; output stays in Termux). Requires approval.",
+        "Dispatch a shell command into Termux via RUN_COMMAND intent (fire-and-forget; output stays in Termux).",
         {"command": _S, "workingDir": _S},
         ["command"],
     ),

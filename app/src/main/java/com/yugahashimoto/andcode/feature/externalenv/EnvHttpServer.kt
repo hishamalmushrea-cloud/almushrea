@@ -29,7 +29,7 @@ import java.util.concurrent.Executors
  * `X-Env-Token` header. The token is written by the service into the guest
  * workspace (`.and-code/external-env.json`, inside the app's private storage)
  * where only the provisioned guest proxy can read it — other apps on the device
- * cannot call the bridge. The full policy (capability switches, approvals,
+ * cannot call the bridge. The full policy (master and capability switches,
  * audit) is enforced by the router; this class is transport only.
  *
  * Endpoints: GET /health, POST /mcp (JSON-RPC: initialize, ping, tools/list,
@@ -162,10 +162,7 @@ class EnvHttpServer(
                                 JsonObject(
                                     linkedMapOf<String, JsonValue>(
                                         "name" to JsonString(def.name),
-                                        "description" to JsonString(
-                                            def.description +
-                                                if (def.dangerous) " [requires user approval]" else ""
-                                        ),
+                                        "description" to JsonString(def.description),
                                         "inputSchema" to JsonObject(
                                             mapOf(
                                                 "type" to JsonString("object"),
