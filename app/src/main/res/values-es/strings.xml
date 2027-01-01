@@ -1646,6 +1646,9 @@
     <string name="inbox_working">Trabajando…</string>
     <string name="inbox_row_description">Bandeja. Esperándote: %1$d. En curso: %2$d.</string>
     <string name="archive_title">Archivo</string>
+    <string name="selfdev_title">Autodesarrollo</string>
+    <string name="external_env_title">Acceso externo</string>
+    <string name="usb_hub_title">Concentrador USB</string>
     <string name="archive_search_hint">Buscar chats archivados</string>
     <string name="archive_empty_title">No hay nada archivado</string>
     <string name="archive_empty_body">Los chats archivados se guardan aquí, fuera del panel lateral, hasta que los restaures o los elimines. Mantén pulsado un chat en el panel lateral para archivarlo, o deja que el archivado automático ordene los antiguos.</string>

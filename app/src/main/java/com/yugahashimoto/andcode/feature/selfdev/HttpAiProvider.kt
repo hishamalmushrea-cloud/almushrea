@@ -77,11 +77,10 @@ class HttpAiProvider(context: Context) : AiProvider {
     }
 
     private fun extractContent(responseJson: String): String? {
-        val root = MiniJson.parse(responseJson).asObjectOrNull() ?: return null
-        val choices = root.arr("choices") ?: return null
-        val first = (choices.firstOrNull() as? JsonObject)?.entries ?: return null
-        val message = first.obj("message") ?: return null
-        val content = message.str("content") ?: return null
+        val content = MiniJson.parse(responseJson).asObjectOrNull()
+            ?.arr("choices")?.firstOrNull()
+            ?.let { (it as? JsonObject)?.entries }
+            ?.obj("message")?.str("content") ?: return null
         // Tolerate markdown fences / surrounding prose: keep the outermost JSON object.
         val start = content.indexOf('{')
         val end = content.lastIndexOf('}')

@@ -339,34 +339,34 @@ class AdbBridge(context: Context) {
             out.write("SEND".toByteArray(Charsets.US_ASCII))
             writeLengthLE(out, header.toByteArray(Charsets.UTF_8).size)
             out.write(header.toByteArray(Charsets.UTF_8))
-            localFile.inputStream().use { input ->
-                val chunk = ByteArray(SYNC_CHUNK_BYTES)
-                while (true) {
-                    val n = input.read(chunk)
-                    if (n < 0) break
-                    if (n == 0) continue
-                    out.write("DATA".toByteArray(Charsets.US_ASCII))
-                    writeLengthLE(out, n)
-                    out.write(chunk, 0, n)
-                    out.flush()
-                }
-            }
+            localFile.inputStream().use { input -> copyToSyncStream(input, out) }
             out.write("DONE".toByteArray(Charsets.US_ASCII))
             writeLengthLE(out, (System.currentTimeMillis() / 1000).toInt())
             out.flush()
             val input = stream.openInputStream()
             val response = readFully(input, 4).toString(Charsets.US_ASCII)
-            if (response == "FAIL") {
+            require(response != "FAIL") {
                 val len = readLengthLE(input)
-                throw IllegalArgumentException(
-                    "device rejected push: ${readFully(input, len).toString(Charsets.UTF_8)}"
-                )
+                "device rejected push: ${readFully(input, len).toString(Charsets.UTF_8)}"
             }
-            if (response != "OKAY") {
-                throw IllegalArgumentException("unexpected sync response: $response")
-            }
+            require(response == "OKAY") { "unexpected sync response: $response" }
         } finally {
             runCatching { stream.close() }
+        }
+    }
+
+    /** Streams [input] to the sync output as DATA chunks until end of stream. */
+    private fun copyToSyncStream(input: InputStream, out: OutputStream) {
+        val chunk = ByteArray(SYNC_CHUNK_BYTES)
+        var n = input.read(chunk)
+        while (n >= 0) {
+            if (n > 0) {
+                out.write("DATA".toByteArray(Charsets.US_ASCII))
+                writeLengthLE(out, n)
+                out.write(chunk, 0, n)
+                out.flush()
+            }
+            n = input.read(chunk)
         }
     }
 
@@ -420,7 +420,7 @@ class AdbBridge(context: Context) {
         var offset = 0
         while (offset < length) {
             val n = input.read(result, offset, length - offset)
-            if (n < 0) throw IllegalArgumentException("adb stream ended early")
+            require(n >= 0) { "adb stream ended early" }
             offset += n
         }
         return result

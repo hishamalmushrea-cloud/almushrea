@@ -95,8 +95,18 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
         }
     }
 
-    override fun execute(tool: String, args: Map<String, JsonValue>): JsonValue {
-        return when (tool) {
+    override fun execute(tool: String, args: Map<String, JsonValue>): JsonValue =
+        dispatchAdb(tool, args)
+            ?: dispatchUsbCore(tool, args)
+            ?: dispatchSerialHid(tool, args)
+            ?: dispatchMtpFlipper(tool, args)
+            ?: dispatchNetworkMisc(tool, args)
+            ?: dispatchTermux(tool, args)
+            ?: throw IllegalArgumentException("unknown tool: $tool")
+
+    /** adb_* tools (AdbBridge). Returns null when [tool] is not in this group. */
+    private fun dispatchAdb(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
             "adb_devices" -> adbBridge.devices()
             "adb_connect" -> adbBridge.connect(
                 envRequired(args, "host"),
@@ -127,6 +137,12 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
                 guestFile(envRequired(args, "localPath"))
             )
             "adb_input" -> adbBridge.input(envRequired(args, "endpoint"), buildInputCommand(args))
+            else -> null
+        }
+
+    /** usb_* core-session tools (UsbCoreService). Returns null when [tool] is not in this group. */
+    private fun dispatchUsbCore(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
             "usb_devices" -> UsbCoreService.discover(appContext)
             "usb_inspect" -> UsbCoreService.inspect(appContext, envRequired(args, "selector"))
             "usb_capabilities" -> UsbCoreService.capabilities(appContext, envRequired(args, "selector"))
@@ -179,15 +195,18 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             )
             "usb_session_stop" -> UsbCoreService.sessionStop(envRequired(args, "sessionId"))
             "usb_status" -> UsbCoreService.status(appContext)
-            "driver_status" -> UsbCoreService.driverStatus(
-                appContext, envRequired(args, "selector")
-            )
             "usb_interrupt_read" -> UsbCoreService.interruptRead(
                 envRequired(args, "sessionId"),
                 envIntRequired(args, "endpoint"),
                 envInt(args, "maxBytes", 64),
                 envInt(args, "timeoutMs", 5000)
             )
+            else -> null
+        }
+
+    /** serial_* and hid_* protocol-driver tools. Returns null when [tool] is not in this group. */
+    private fun dispatchSerialHid(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
             "serial_ports" -> SerialPortManager.listPorts(appContext)
             "serial_open" -> UsbDriverManager.attachSerial(
                 envRequired(args, "sessionId"), args
@@ -236,6 +255,12 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
                 usbHexDecode(envRequired(args, "dataHex")),
                 envInt(args, "timeoutMs", 5000)
             )
+            else -> null
+        }
+
+    /** mtp_* and flipper_* protocol-driver tools. Returns null when [tool] is not in this group. */
+    private fun dispatchMtpFlipper(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
             "mtp_open" -> mtpOpenManaged(envRequired(args, "selector"))
             "mtp_storage" -> MtpClient.storage(envRequired(args, "sessionId"))
             "mtp_list" -> MtpClient.listObjects(
@@ -258,11 +283,6 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
                 envInt(args, "format", 0x3000)
             )
             "mtp_close" -> mtpCloseManaged(envRequired(args, "sessionId"))
-            "driver_attach" -> UsbDriverManager.attach(
-                envRequired(args, "sessionId"), args.str("driverId"), args
-            )
-            "driver_detach" -> UsbDriverManager.detach(envRequired(args, "sessionId"))
-            "native_stack_status" -> nativeStackStatus()
             "flipper_ping" -> FlipperManager.ping(
                 envRequired(args, "sessionId"), args.str("dataHex"),
                 envInt(args, "timeoutMs", 5000).toLong()
@@ -290,6 +310,20 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
                 guestFile(envRequired(args, "localPath")).absolutePath,
                 envInt(args, "timeoutMs", 30000).toLong()
             )
+            else -> null
+        }
+
+    /** Driver-framework, Wi-Fi/network, bluetooth and ssh_exec tools. Returns null when [tool] is not in this group. */
+    private fun dispatchNetworkMisc(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
+            "driver_status" -> UsbCoreService.driverStatus(
+                appContext, envRequired(args, "selector")
+            )
+            "driver_attach" -> UsbDriverManager.attach(
+                envRequired(args, "sessionId"), args.str("driverId"), args
+            )
+            "driver_detach" -> UsbDriverManager.detach(envRequired(args, "sessionId"))
+            "native_stack_status" -> nativeStackStatus()
             "wifi_backend_status" -> wifiBackendStatus()
             "wifi_interfaces" -> wifiInterfaces()
             "network_scan" -> networkTools.scan()
@@ -301,6 +335,12 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             "bluetooth_devices" -> networkTools.bluetoothDevices()
             "wake_on_lan" -> networkTools.wakeOnLan(envRequired(args, "mac"))
             "ssh_exec" -> sshExec(args)
+            else -> null
+        }
+
+    /** termux_* tools. Returns null when [tool] is not in this group. */
+    private fun dispatchTermux(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
             "termux_status" -> termuxStatus()
             "termux_run_command" -> termuxRunCommand(args)
             "termux_job_start" -> termuxJobs.start(
@@ -310,19 +350,8 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             "termux_job_cancel" -> termuxJobs.cancel(envRequired(args, "jobId"))
             "termux_job_cleanup" -> termuxJobs.cleanup(envRequired(args, "jobId"))
             "termux_available_tools" -> termuxJobs.probeAvailableTools()
-            else -> throw IllegalArgumentException("unknown tool: $tool")
+            else -> null
         }
-    }
-
-    private fun envInt(args: Map<String, JsonValue>, key: String, default: Int): Int =
-        (args[key] as? JsonNumber)?.toLongOrNull()?.toInt() ?: default
-
-    private fun envIntRequired(args: Map<String, JsonValue>, key: String): Int =
-        (args[key] as? JsonNumber)?.toLongOrNull()?.toInt()
-            ?: throw IllegalArgumentException("$key is required")
-
-    private fun envLong(args: Map<String, JsonValue>, key: String, default: Long): Long =
-        (args[key] as? JsonNumber)?.toLongOrNull() ?: default
 
     /** mtp_open through the driver framework (single-driver-per-session). */
     private fun mtpOpenManaged(selector: String): JsonValue {
@@ -386,10 +415,6 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             )
         )
     }
-
-    private fun envLongRequired(args: Map<String, JsonValue>, key: String): Long =
-        (args[key] as? JsonNumber)?.toLongOrNull()
-            ?: throw IllegalArgumentException("$key is required")
 
     private fun wifiBackendStatus(): JsonValue {
         val backend = WifiBackends.stockStatus()
@@ -477,8 +502,8 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
         val password = args.str("password")?.takeIf { it.isNotBlank() }
         val keyPath = args.str("keyPath")?.takeIf { it.isNotBlank() }
         val expectedFingerprint = args.str("expectedFingerprint")?.takeIf { it.isNotBlank() }
-        if (password == null && keyPath == null) {
-            throw IllegalArgumentException("ssh_exec needs either password or keyPath")
+        require(password != null || keyPath != null) {
+            "ssh_exec needs either password or keyPath"
         }
         val client = SSHClient()
         var actualFingerprint: String? = null
@@ -517,8 +542,8 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             client.connect(host, port)
             if (keyPath != null) {
                 val keyFile = guestFile(keyPath)
-                if (!keyFile.isFile) {
-                    throw IllegalArgumentException("ssh key file not found in workspace: $keyPath")
+                require(keyFile.isFile) {
+                    "ssh key file not found in workspace: $keyPath"
                 }
                 client.authPublickey(user, client.loadKeys(keyFile.absolutePath))
             } else {
@@ -550,8 +575,6 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             } finally {
                 session.close()
             }
-        } catch (e: IllegalArgumentException) {
-            throw e
         } catch (e: TransportException) {
             throw IllegalArgumentException("ssh failed: ${e.message}")
         } finally {
@@ -559,29 +582,6 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
         }
     }
 
-    private fun readBounded(input: InputStream, timeoutSeconds: Long): String {
-        val buffer = ByteArrayOutputStream()
-        val reader = Thread {
-            try {
-                val chunk = ByteArray(8192)
-                while (true) {
-                    val n = input.read(chunk)
-                    if (n < 0) break
-                    synchronized(buffer) { buffer.write(chunk, 0, n) }
-                }
-            } catch (e: Exception) {
-                // Closed by the timeout path.
-            }
-        }
-        reader.isDaemon = true
-        reader.start()
-        reader.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
-        if (reader.isAlive) {
-            runCatching { input.close() }
-            reader.join(1_000)
-        }
-        return synchronized(buffer) { buffer.toString(Charsets.UTF_8.name()) }
-    }
 
     private fun termuxStatus(): JsonValue {
         fun versionOf(pkg: String): String? = runCatching {
@@ -640,4 +640,42 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
         @Suppress("unused")
         const val PM_PERMISSION_GRANTED = PackageManager.PERMISSION_GRANTED
     }
+}
+
+private fun envInt(args: Map<String, JsonValue>, key: String, default: Int): Int =
+    (args[key] as? JsonNumber)?.toLongOrNull()?.toInt() ?: default
+
+private fun envIntRequired(args: Map<String, JsonValue>, key: String): Int =
+    (args[key] as? JsonNumber)?.toLongOrNull()?.toInt()
+        ?: throw IllegalArgumentException("$key is required")
+
+private fun envLongRequired(args: Map<String, JsonValue>, key: String): Long =
+    (args[key] as? JsonNumber)?.toLongOrNull()
+        ?: throw IllegalArgumentException("$key is required")
+
+private fun envLong(args: Map<String, JsonValue>, key: String, default: Long): Long =
+    (args[key] as? JsonNumber)?.toLongOrNull() ?: default
+
+private fun readBounded(input: InputStream, timeoutSeconds: Long): String {
+    val buffer = ByteArrayOutputStream()
+    val reader = Thread {
+        try {
+            val chunk = ByteArray(8192)
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                synchronized(buffer) { buffer.write(chunk, 0, n) }
+            }
+        } catch (e: Exception) {
+            // Closed by the timeout path.
+        }
+    }
+    reader.isDaemon = true
+    reader.start()
+    reader.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
+    if (reader.isAlive) {
+        runCatching { input.close() }
+        reader.join(1_000)
+    }
+    return synchronized(buffer) { buffer.toString(Charsets.UTF_8.name()) }
 }

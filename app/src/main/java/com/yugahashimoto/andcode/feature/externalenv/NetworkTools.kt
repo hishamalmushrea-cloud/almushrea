@@ -44,19 +44,10 @@ class NetworkTools(private val context: Context) {
                     probePorts.filter { port -> isOpen(ip, port, 300) }
                 }
             }
-            val hosts = mutableListOf<JsonObject>()
-            for ((index, future) in futures.withIndex()) {
+            val hosts = futures.withIndex().mapNotNull { (index, future) ->
                 val ip = "$base.${index + 1}"
                 val open = runCatching { future.get(15, TimeUnit.SECONDS) }.getOrDefault(emptyList())
-                val mac = arp[ip]
-                if (open.isNotEmpty() || mac != null) {
-                    val fields = linkedMapOf<String, JsonValue>(
-                        "ip" to JsonString(ip),
-                        "openPorts" to JsonArray(open.map { JsonNumber(it.toString()) })
-                    )
-                    if (mac != null) fields["mac"] = JsonString(mac)
-                    hosts.add(JsonObject(fields))
-                }
+                scanHostRow(ip, open, arp[ip])
             }
             return JsonObject(
                 linkedMapOf<String, JsonValue>(
@@ -67,6 +58,17 @@ class NetworkTools(private val context: Context) {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    /** Builds one scan result row, or null when the host showed nothing. */
+    private fun scanHostRow(ip: String, openPorts: List<Int>, mac: String?): JsonObject? {
+        if (openPorts.isEmpty() && mac == null) return null
+        val fields = linkedMapOf<String, JsonValue>(
+            "ip" to JsonString(ip),
+            "openPorts" to JsonArray(openPorts.map { JsonNumber(it.toString()) })
+        )
+        if (mac != null) fields["mac"] = JsonString(mac)
+        return JsonObject(fields)
     }
 
     fun portScan(host: String, portsArg: String): JsonValue {
@@ -175,30 +177,40 @@ class NetworkTools(private val context: Context) {
             val parts = trimmed.split('-', limit = 2)
             val from = parts[0].trim().toIntOrNull()
             val to = parts.getOrNull(1)?.trim()?.toIntOrNull()
-            if (from == null || to == null || from !in 1..65535 || to !in 1..65535 || to < from) {
-                throw IllegalArgumentException("invalid port range: $spec")
+            val (lo, hi) = validPortRange(from, to, spec)
+            require(hi - lo + 1 <= MAX_PORTS) {
+                "port range too large (max $MAX_PORTS ports per scan)"
             }
-            if (to - from + 1 > MAX_PORTS) {
-                throw IllegalArgumentException("port range too large (max $MAX_PORTS ports per scan)")
-            }
-            return (from..to).toList()
+            return (lo..hi).toList()
         }
         val ports = trimmed.split(',').mapNotNull { it.trim().toIntOrNull() }
             .filter { it in 1..65535 }.distinct()
-        if (ports.isEmpty()) throw IllegalArgumentException("no valid ports in: $spec")
-        if (ports.size > MAX_PORTS) {
-            throw IllegalArgumentException("too many ports (max $MAX_PORTS per scan)")
-        }
+        require(ports.isNotEmpty()) { "no valid ports in: $spec" }
+        require(ports.size <= MAX_PORTS) { "too many ports (max $MAX_PORTS per scan)" }
         return ports
+    }
+
+    /** Validates both range ends; returns the checked (from, to) pair. */
+    private fun validPortRange(from: Int?, to: Int?, spec: String): Pair<Int, Int> {
+        val lo = from?.takeIf { it in 1..65535 }
+            ?: throw IllegalArgumentException("invalid port range: $spec")
+        val hi = to?.takeIf { it in 1..65535 }
+            ?: throw IllegalArgumentException("invalid port range: $spec")
+        require(hi >= lo) { "invalid port range: $spec" }
+        return lo to hi
     }
 
     private fun parseMac(mac: String): ByteArray {
         val parts = mac.split(':', '-').filter { it.isNotBlank() }
-        if (parts.size != 6) throw IllegalArgumentException("invalid MAC address: $mac")
-        return ByteArray(6) { index ->
-            parts[index].toIntOrNull(16)?.takeIf { it in 0..255 }?.toByte()
-                ?: throw IllegalArgumentException("invalid MAC address: $mac")
+        require(parts.size == 6) { "invalid MAC address: $mac" }
+        val bytes = ByteArray(6)
+        for (index in parts.indices) {
+            val value = requireNotNull(
+                parts[index].toIntOrNull(16)?.takeIf { it in 0..255 }
+            ) { "invalid MAC address: $mac" }
+            bytes[index] = value.toByte()
         }
+        return bytes
     }
 
     private fun isOpen(host: String, port: Int, timeoutMs: Int): Boolean =

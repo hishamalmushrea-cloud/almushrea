@@ -236,8 +236,8 @@ class TermuxJobManager(context: Context) {
     private fun jobDirOrThrow(jobId: String): File {
         require(jobId.matches(Regex("job-[A-Za-z0-9-]+"))) { "invalid jobId: $jobId" }
         val dir = File(jobsRoot, jobId)
-        if (!dir.isDirectory) {
-            throw IllegalArgumentException("unknown jobId: $jobId (list via termux_job_start)")
+        require(dir.isDirectory) {
+            "unknown jobId: $jobId (list via termux_job_start)"
         }
         return dir
     }

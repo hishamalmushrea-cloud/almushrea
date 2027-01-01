@@ -72,13 +72,14 @@ object HidManager {
         requireHidAccess(sessionId, "hid_read")
         val session = UsbCoreService.sessionOrThrow(sessionId)
         val iface = claimedInterface(session, interfaceId)
-        val endpoint = iface.findEndpoint(
-            android.hardware.usb.UsbConstants.USB_TYPE_CLASS,
-            android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_INT,
-            android.hardware.usb.UsbConstants.USB_DIR_IN
-        ) ?: throw IllegalArgumentException(
+        val endpoint = requireNotNull(
+            iface.findEndpoint(
+                android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_INT,
+                android.hardware.usb.UsbConstants.USB_DIR_IN
+            )
+        ) {
             "interface $interfaceId has no interrupt-IN endpoint"
-        )
+        }
         val parsed = descriptorFor(sessionId, session, interfaceId)
         val maxBytes = endpoint.maxPacketSize.coerceAtLeast(1)
         // Multi-packet reports: when the descriptor says the input report is
@@ -107,21 +108,20 @@ object HidManager {
         requireHidAccess(sessionId, "hid_write")
         val session = UsbCoreService.sessionOrThrow(sessionId)
         val iface = claimedInterface(session, interfaceId)
-        val endpoint = iface.findEndpoint(
-            android.hardware.usb.UsbConstants.USB_TYPE_CLASS,
-            android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_INT,
-            android.hardware.usb.UsbConstants.USB_DIR_OUT
-        ) ?: throw IllegalArgumentException(
+        val endpoint = requireNotNull(
+            iface.findEndpoint(
+                android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_INT,
+                android.hardware.usb.UsbConstants.USB_DIR_OUT
+            )
+        ) {
             "interface $interfaceId has no interrupt-OUT endpoint; use hid_set_report"
-        )
+        }
         val parsed = descriptorFor(sessionId, session, interfaceId)
         validateAgainstDescriptor(parsed, "output", data)
         val n = session.connection.bulkTransfer(
             endpoint, data, data.size, timeoutMs.coerceIn(1, 60_000)
         )
-        if (n < 0) {
-            throw IllegalArgumentException("interrupt OUT write failed ($n)")
-        }
+        require(n >= 0) { "interrupt OUT write failed ($n)" }
         session.txTotalBytes += n.toLong()
         return JsonObject(
             linkedMapOf<String, JsonValue>(
@@ -196,24 +196,22 @@ object HidManager {
 
     /** Convenience: a helper to find an endpoint by the Android constants. */
     private fun android.hardware.usb.UsbInterface.findEndpoint(
-        typeClass: Int, transferType: Int, direction: Int
-    ): android.hardware.usb.UsbEndpoint? {
-        for (i in 0 until endpointCount) {
-            val ep = getEndpoint(i) ?: continue
-            if (ep.type == transferType && ep.direction == direction) return ep
+        transferType: Int, direction: Int
+    ): android.hardware.usb.UsbEndpoint? =
+        (0 until endpointCount).firstNotNullOfOrNull { index ->
+            getEndpoint(index)?.takeIf { ep ->
+                ep.type == transferType && ep.direction == direction
+            }
         }
-        return null
-    }
 
     private fun claimedInterface(
         session: UsbSession, interfaceId: Int
     ): android.hardware.usb.UsbInterface {
-        val iface = session.device.getInterface(interfaceId)
-            ?: throw IllegalArgumentException("interface $interfaceId not found on device")
-        if (!session.claimedInterfaces.containsKey(interfaceId)) {
-            throw IllegalArgumentException(
-                "interface $interfaceId is not claimed on this session — usb_claim_interface first"
-            )
+        val iface = requireNotNull(session.device.getInterface(interfaceId)) {
+            "interface $interfaceId not found on device"
+        }
+        require(session.claimedInterfaces.containsKey(interfaceId)) {
+            "interface $interfaceId is not claimed on this session — usb_claim_interface first"
         }
         return iface
     }
@@ -272,20 +270,24 @@ object HidManager {
         timeoutMs: Int
     ): ByteArray {
         val out = java.io.ByteArrayOutputStream()
-        var first = true
-        while (out.size() < expected) {
+        var failed = false
+        while (out.size() < expected && !failed) {
             val chunk = try {
                 UsbCoreService.interruptReadOnce(
                     session, endpoint,
                     minOf(packetSize, expected - out.size()), timeoutMs
                 )
             } catch (e: IllegalArgumentException) {
-                if (first || out.size() == 0) throw e
-                break
+                // A failure before the first byte is a real error; after at
+                // least one packet, a timeout yields the partial report.
+                if (out.size() == 0) throw e
+                null
             }
-            first = false
-            if (chunk.isEmpty()) break
-            out.write(chunk)
+            if (chunk == null || chunk.isEmpty()) {
+                failed = true
+            } else {
+                out.write(chunk)
+            }
         }
         return out.toByteArray()
     }

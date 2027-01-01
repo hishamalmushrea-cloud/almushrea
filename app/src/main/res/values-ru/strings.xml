@@ -1662,6 +1662,9 @@
     <string name="inbox_working">Работает…</string>
     <string name="inbox_row_description">Входящие. Ждут вас: %1$d. Выполняются: %2$d.</string>
     <string name="archive_title">Архив</string>
+    <string name="selfdev_title">Саморазработка</string>
+    <string name="external_env_title">Внешний доступ</string>
+    <string name="usb_hub_title">USB-концентратор</string>
     <string name="archive_search_hint">Поиск в архиве чатов</string>
     <string name="archive_empty_title">Архив пуст</string>
     <string name="archive_empty_body">Архивированные чаты хранятся здесь, вне боковой панели, пока вы их не восстановите или не удалите. Чтобы заархивировать чат, нажмите и удерживайте его в боковой панели, или включите автоархивацию для старых чатов.</string>

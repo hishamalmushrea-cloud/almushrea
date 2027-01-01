@@ -13,6 +13,7 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.hardware.usb.UsbRequest
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.almushrea.selfdev.env.EndpointInfo
 import com.almushrea.selfdev.env.EndpointKind
 import com.almushrea.selfdev.env.UsbDriverDescriptor
@@ -66,13 +67,17 @@ import java.util.concurrent.TimeUnit
  * JVM [UsbDriverRegistry] (`:core-engine`), keeping Android types out of the
  * matching policy and letting future protocol handlers register by profile id.
  */
+// Single facade over all session transports (56 entry points by design: every
+// usb_* tool + protocol-client internal lands here). Splitting the hub is a
+// structural refactor beyond a style pass, so the size rules are acknowledged
+// here instead of being hidden in the detekt baseline.
+@Suppress("LargeClass", "TooManyFunctions")
 object UsbCoreService {
 
     private const val ACTION_PERMISSION =
         "com.yugahashimoto.andcode.feature.usb.USB_PERMISSION"
     private const val EXTRA_DEVICE_NAME = "device_name"
 
-    private const val DEFAULT_PERMISSION_TIMEOUT_MS = 120_000L
     private const val MAX_TRANSFER_BYTES = 262_144
     private const val MAX_CONTROL_BYTES = 65_536
     private const val READ_CHUNK_BYTES = 16_384
@@ -308,16 +313,22 @@ object UsbCoreService {
             }
             val filter = IntentFilter(ACTION_PERMISSION)
                 .apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
+            // Register on the application context: callers may pass an
+            // Activity (USB Hub UI) and this receiver lives for the process
+            // lifetime, so an Activity here would leak. The single
+            // registration is guarded by receiverRegistered under pendingLock.
+            val appContext = context.applicationContext
             // NOT_EXPORTED (Phase 2.2): the permission result is delivered by
             // the SYSTEM to our own PendingIntent (FLAG_MUTABLE), and detach
             // broadcasts are system broadcasts — neither needs EXPORTED, and
-            // EXPORTED let any app spoof a grant.
-            if (Build.VERSION.SDK_INT >= 33) {
-                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                context.registerReceiver(receiver, filter)
-            }
+            // EXPORTED let any app spoof a grant. ContextCompat backports
+            // NOT_EXPORTED to API 26+: the flagged platform overload on 33+,
+            // and on 26-32 a registration gated by this app's own signature
+            // permission (declared in the manifest). System broadcasts arrive
+            // on every version either way, and lint's flag requirement is met.
+            ContextCompat.registerReceiver(
+                appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             receiverRegistered = true
         }
     }
@@ -426,15 +437,15 @@ object UsbCoreService {
                 )
             )
         }
-        val iface = findInterface(session.device, interfaceId)
-            ?: throw IllegalArgumentException(
-                "device ${session.deviceName} has no interface with id $interfaceId"
-            )
-        rawClaimRefusal(
+        val iface = requireNotNull(findInterface(session.device, interfaceId)) {
+            "device ${session.deviceName} has no interface with id $interfaceId"
+        }
+        val refusal = rawClaimRefusal(
             UsbDriverManager.attachedDriverId(sessionId),
             alreadyClaimed = false,
             interfaceClass = iface.interfaceClass
-        )?.let { throw IllegalArgumentException(it) }
+        )
+        require(refusal == null) { refusal ?: "usb_claim_interface refused" }
         if (!claimInterfaceInternal(session, iface, force)) {
             throw IllegalArgumentException(
                 "claimInterface($interfaceId) failed — the device may be in use by " +
@@ -612,14 +623,14 @@ object UsbCoreService {
             UsbConstants.USB_ENDPOINT_XFER_INT -> require(allowInterrupt) {
                 "endpoint $endpointAddress is interrupt OUT — use usb_session_write"
             }
-            UsbConstants.USB_ENDPOINT_XFER_ISOC -> throw IllegalArgumentException(
+            UsbConstants.USB_ENDPOINT_XFER_ISOC -> require(false) {
                 "endpoint $endpointAddress is isochronous — unsupported by Android's " +
                     "public USB API"
-            )
-            else -> throw IllegalArgumentException(
+            }
+            else -> require(false) {
                 "endpoint $endpointAddress is not a writable data endpoint " +
                     "(type ${transferTypeName(endpoint.type)})"
-            )
+            }
         }
         val n = session.connection.bulkTransfer(endpoint, bytes, bytes.size, timeout)
         if (n < 0) {
@@ -835,14 +846,12 @@ object UsbCoreService {
         }
         val request = UsbRequest()
         try {
-            if (!request.initialize(session.connection, endpoint)) {
-                throw IllegalArgumentException("could not initialize interrupt read request")
+            require(request.initialize(session.connection, endpoint)) {
+                "could not initialize interrupt read request"
             }
             val chunk = ByteArray(maxBytes)
             val buffer = ByteBuffer.wrap(chunk)
-            if (!request.queue(buffer, chunk.size)) {
-                throw IllegalArgumentException("interrupt read queue failed")
-            }
+            require(request.queue(buffer, chunk.size)) { "interrupt read queue failed" }
             val completed = session.connection.requestWait(requireTimeout(timeoutMs).toLong())
             if (completed == null) {
                 session.lastError = "interrupt read timed out"
@@ -882,31 +891,35 @@ object UsbCoreService {
     }
 
     /** Endpoint kinds present on a session's device (capability discovery). */
-    internal fun endpointInfos(session: UsbSession): List<EndpointInfo> {
-        val out = mutableListOf<EndpointInfo>()
-        for (i in 0 until session.device.interfaceCount) {
-            val iface = session.device.getInterface(i) ?: continue
-            for (e in 0 until iface.endpointCount) {
-                val ep = iface.getEndpoint(e) ?: continue
-                val kind = when (ep.type) {
-                    UsbConstants.USB_ENDPOINT_XFER_BULK ->
-                        if (ep.direction == UsbConstants.USB_DIR_IN) {
-                            EndpointKind.BULK_IN
-                        } else {
-                            EndpointKind.BULK_OUT
-                        }
-                    UsbConstants.USB_ENDPOINT_XFER_INT ->
-                        if (ep.direction == UsbConstants.USB_DIR_IN) {
-                            EndpointKind.INTERRUPT_IN
-                        } else {
-                            EndpointKind.INTERRUPT_OUT
-                        }
-                    else -> continue
-                }
-                out += EndpointInfo(ep.address, kind, ep.maxPacketSize)
+    internal fun endpointInfos(session: UsbSession): List<EndpointInfo> =
+        (0 until session.device.interfaceCount).flatMap { index ->
+            endpointsOfInterface(session.device.getInterface(index))
+        }
+
+    private fun endpointsOfInterface(iface: UsbInterface?): List<EndpointInfo> {
+        if (iface == null) return emptyList()
+        return (0 until iface.endpointCount).mapNotNull { epIndex ->
+            val ep = iface.getEndpoint(epIndex) ?: return@mapNotNull null
+            endpointKindOf(ep)?.let { kind ->
+                EndpointInfo(ep.address, kind, ep.maxPacketSize)
             }
         }
-        return out
+    }
+
+    private fun endpointKindOf(ep: UsbEndpoint): EndpointKind? = when (ep.type) {
+        UsbConstants.USB_ENDPOINT_XFER_BULK ->
+            if (ep.direction == UsbConstants.USB_DIR_IN) {
+                EndpointKind.BULK_IN
+            } else {
+                EndpointKind.BULK_OUT
+            }
+        UsbConstants.USB_ENDPOINT_XFER_INT ->
+            if (ep.direction == UsbConstants.USB_DIR_IN) {
+                EndpointKind.INTERRUPT_IN
+            } else {
+                EndpointKind.INTERRUPT_OUT
+            }
+        else -> null
     }
 
     internal fun sessionIdForDevice(deviceName: String): String? =
@@ -977,34 +990,44 @@ object UsbCoreService {
             // outstanding buffer and keep waiting on it across poll timeouts.
             var outstanding: ByteBuffer? = null
             while (session.readerRunning && !session.closed) {
-                var current = outstanding
+                val current = outstanding ?: queueReaderChunk(request)?.also { queued ->
+                    outstanding = queued
+                }
                 if (current == null) {
-                    val chunk = ByteArray(READ_CHUNK_BYTES)
-                    val fresh = ByteBuffer.wrap(chunk)
-                    if (!request.queue(fresh, chunk.size)) {
-                        session.lastError = "streaming receive queue failed"
-                        break
-                    }
-                    current = fresh
-                    outstanding = fresh
+                    session.lastError = "streaming receive queue failed"
+                    break
                 }
                 val completedRequest = session.connection.requestWait(READ_POLL_MS)
-                if (completedRequest == null) continue // still outstanding; keep waiting
-                outstanding = null
-                current.rewind()
-                val count = current.remaining()
-                if (count > 0) {
-                    val bytes = ByteArray(count)
-                    current.get(bytes)
-                    session.rxBuffer.append(bytes)
-                    session.rxTotalBytes += count.toLong()
+                if (completedRequest != null) {
+                    outstanding = null
+                    appendReaderChunk(session, current)
                 }
+                // completedRequest == null: still outstanding; keep waiting.
             }
         } catch (e: Exception) {
             session.lastError = "${e.javaClass.simpleName}: ${e.message}"
         } finally {
             runCatching { request.close() }
             session.readerRunning = false
+        }
+    }
+
+    /** Queues one streaming chunk; null when the request refuses it. */
+    private fun queueReaderChunk(request: UsbRequest): ByteBuffer? {
+        val chunk = ByteArray(READ_CHUNK_BYTES)
+        val fresh = ByteBuffer.wrap(chunk)
+        return if (request.queue(fresh, chunk.size)) fresh else null
+    }
+
+    /** Drains one completed streaming buffer into the session RX buffer. */
+    private fun appendReaderChunk(session: UsbSession, buffer: ByteBuffer) {
+        buffer.rewind()
+        val count = buffer.remaining()
+        if (count > 0) {
+            val bytes = ByteArray(count)
+            buffer.get(bytes)
+            session.rxBuffer.append(bytes)
+            session.rxTotalBytes += count.toLong()
         }
     }
 
@@ -1036,13 +1059,10 @@ object UsbCoreService {
     }
 
     internal fun sessionOrThrow(sessionId: String): UsbSession {
-        val session = sessions[sessionId]
-            ?: throw IllegalArgumentException(
-                "unknown sessionId: $sessionId (call usb_open first; list with usb_status)"
-            )
-        if (session.closed) {
-            throw IllegalArgumentException("session $sessionId is closed")
+        val session = requireNotNull(sessions[sessionId]) {
+            "unknown sessionId: $sessionId (call usb_open first; list with usb_status)"
         }
+        require(!session.closed) { "session $sessionId is closed" }
         return session
     }
 

@@ -1694,6 +1694,9 @@
     <string name="inbox_working">جارٍ العمل…</string>
     <string name="inbox_row_description">البريد الوارد. بانتظارك: %1$d. قيد التشغيل: %2$d.</string>
     <string name="archive_title">الأرشيف</string>
+    <string name="selfdev_title">التطوير الذاتي</string>
+    <string name="external_env_title">الوصول الخارجي</string>
+    <string name="usb_hub_title">مركز USB</string>
     <string name="archive_search_hint">البحث في المحادثات المؤرشفة</string>
     <string name="archive_empty_title">لا يوجد شيء مؤرشف</string>
     <string name="archive_empty_body">تبقى المحادثات المؤرشفة هنا، خارج القائمة الجانبية، إلى أن تستعيدها أو تحذفها. اضغط مطولاً على محادثة في القائمة الجانبية لأرشفتها، أو دع الأرشفة التلقائية تنظّم المحادثات القديمة.</string>

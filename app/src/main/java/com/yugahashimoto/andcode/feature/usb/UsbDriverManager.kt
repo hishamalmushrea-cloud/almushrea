@@ -39,17 +39,17 @@ object UsbDriverManager {
 
     fun attachSerial(sessionId: String, params: Map<String, JsonValue>): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = resolveDriver(session)
-            ?: throw IllegalArgumentException(
-                "no driver resolved for this device — see driver_status"
-            )
+        val driver = requireNotNull(resolveDriver(session)) {
+            "no driver resolved for this device — see driver_status"
+        }
         return attachSerialAs(sessionId, driver, params)
     }
 
     fun attachMtp(sessionId: String): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = UsbDrivers.byId("mtp")
-            ?: throw IllegalStateException("mtp driver registration missing")
+        val driver = checkNotNull(UsbDrivers.byId("mtp")) {
+            "mtp driver registration missing"
+        }
         val attachment = guardFor(sessionId).attach(driver) {
             MtpClient.openOnSession(session)
             MtpHandle(sessionId)
@@ -67,8 +67,9 @@ object UsbDriverManager {
     /** Lightweight HID attachment: validates the descriptor is reachable. */
     fun attachHid(sessionId: String, interfaceId: Int): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = UsbDrivers.byId("hid")
-            ?: throw IllegalStateException("hid driver registration missing")
+        val driver = checkNotNull(UsbDrivers.byId("hid")) {
+            "hid driver registration missing"
+        }
         // Validate first so attach fails honestly on non-HID devices.
         HidManager.inspect(sessionId, interfaceId)
         val attachment = guardFor(sessionId).attach(driver) {

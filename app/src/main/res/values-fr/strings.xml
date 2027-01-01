@@ -1646,6 +1646,9 @@
     <string name="inbox_working">En cours…</string>
     <string name="inbox_row_description">Boîte de réception. En attente de vous : %1$d. En cours : %2$d.</string>
     <string name="archive_title">Archives</string>
+    <string name="selfdev_title">Auto-développement</string>
+    <string name="external_env_title">Accès externe</string>
+    <string name="usb_hub_title">Concentrateur USB</string>
     <string name="archive_search_hint">Rechercher dans les discussions archivées</string>
     <string name="archive_empty_title">Aucune archive</string>
     <string name="archive_empty_body">Les discussions archivées restent ici, hors du panneau latéral, jusqu\'à ce que vous les restauriez ou les supprimiez. Appuyez longuement sur une discussion dans le panneau latéral pour l\'archiver, ou laissez l\'archivage automatique ranger les anciennes.</string>

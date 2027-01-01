@@ -76,28 +76,48 @@ object SerialPortManager {
      * on failure nothing is registered and no interface stays claimed.
      */
     internal fun openPort(session: UsbSession, lines: SerialLineParams): AttachedPort {
-        if (ports.containsKey(session.id)) {
-            throw IllegalArgumentException(
-                "a serial port is already open on session ${session.id} — serial_close first"
-            )
+        checkOpenable(session)
+        val driver = resolveSerialDriver(session)
+        val usbPort = requireNotNull(driver.ports.firstOrNull()) {
+            "serial driver exposes no ports for this device"
         }
-        if (session.claimedInterfaces.isNotEmpty()) {
-            throw IllegalArgumentException(
-                "session ${session.id} has interfaces claimed via usb_claim_interface " +
-                    "${session.claimedInterfaces.keys.sorted()} — release them first; " +
-                    "the serial driver claims its own interfaces"
-            )
+        openUsbPort(session, usbPort, lines)
+        val attached = buildAttachedPort(session, usbPort, driver)
+        try {
+            attached.ioManager.start()
+        } catch (e: Exception) {
+            ports.remove(session.id)
+            closeAttached(attached)
+            throw IllegalArgumentException("failed to start serial IO: ${e.message}")
         }
+        return attached
+    }
+
+    /** Preconditions before probing/opening a serial port on [session]. */
+    private fun checkOpenable(session: UsbSession) {
+        require(!ports.containsKey(session.id)) {
+            "a serial port is already open on session ${session.id} — serial_close first"
+        }
+        require(session.claimedInterfaces.isEmpty()) {
+            "session ${session.id} has interfaces claimed via usb_claim_interface " +
+                "${session.claimedInterfaces.keys.sorted()} — release them first; " +
+                "the serial driver claims its own interfaces"
+        }
+    }
+
+    /** Resolves the library driver for the session's device, or refuses. */
+    private fun resolveSerialDriver(session: UsbSession): UsbSerialDriver {
         val probe = UsbSerialProberCompat()
-        val driver: UsbSerialDriver = probe.probeDevice(session.device)
-            ?: throw IllegalArgumentException(
-                "no serial driver recognizes this device " +
-                    "(VID ${session.device.vendorId.toString(16)}, " +
-                    "PID ${session.device.productId.toString(16)}). " +
-                    "See serial_ports for what the library recognizes."
-            )
-        val usbPort = driver.ports.firstOrNull()
-            ?: throw IllegalArgumentException("serial driver exposes no ports for this device")
+        return requireNotNull(probe.probeDevice(session.device)) {
+            "no serial driver recognizes this device " +
+                "(VID ${session.device.vendorId.toString(16)}, " +
+                "PID ${session.device.productId.toString(16)}). " +
+                "See serial_ports for what the library recognizes."
+        }
+    }
+
+    /** Opens the port and applies the line parameters; closes the port on failure. */
+    private fun openUsbPort(session: UsbSession, usbPort: UsbSerialPort, lines: SerialLineParams) {
         var opened = false
         try {
             usbPort.open(session.connection)
@@ -111,6 +131,12 @@ object SerialPortManager {
             session.lastError = "serial open failed: ${e.message}"
             throw IllegalArgumentException("failed to open serial port: ${e.message}")
         }
+    }
+
+    /** Builds the IO manager + attachment and registers it for [session]. */
+    private fun buildAttachedPort(
+        session: UsbSession, usbPort: UsbSerialPort, driver: UsbSerialDriver
+    ): AttachedPort {
         val rxBuffer = UsbRxBuffer()
         val ioManager = SerialInputOutputManager(
             usbPort,
@@ -128,13 +154,6 @@ object SerialPortManager {
             driver.javaClass.simpleName, session.id, usbPort, ioManager, rxBuffer
         )
         ports[session.id] = attached
-        try {
-            ioManager.start()
-        } catch (e: Exception) {
-            ports.remove(session.id)
-            closeAttached(attached)
-            throw IllegalArgumentException("failed to start serial IO: ${e.message}")
-        }
         return attached
     }
 

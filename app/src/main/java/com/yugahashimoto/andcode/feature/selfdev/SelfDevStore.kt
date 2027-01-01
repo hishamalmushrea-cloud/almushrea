@@ -94,21 +94,26 @@ class SelfDevStore(
         try {
             val names = context.assets.list("features") ?: return
             for (name in names.sorted()) {
-                val json = context.assets.open("features/$name").bufferedReader(Charsets.UTF_8).readText()
-                val obj = MiniJson.parse(json).asObjectOrNull() ?: continue
-                val id = obj.str("id") ?: continue
-                if (registry.feature(id) != null) continue
-                val outcome = registry.installFromJson(json, actor = "seed")
-                val pkg = outcome.pkg
-                if (outcome.ok && pkg != null) {
-                    registry.activate(
-                        id, pkg.versionRaw, actor = "seed",
-                        approvedPermissions = pkg.permissions
-                    )
-                }
+                seedBundledFeature(context, name)
             }
         } catch (e: Exception) {
             registry.audit.append("boot", "seed.failed", e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** Seeds one bundled feature file; skips invalid or already-known features. */
+    private fun seedBundledFeature(context: Context, name: String) {
+        val json = context.assets.open("features/$name").bufferedReader(Charsets.UTF_8).readText()
+        val obj = MiniJson.parse(json).asObjectOrNull() ?: return
+        val id = obj.str("id") ?: return
+        if (registry.feature(id) != null) return
+        val outcome = registry.installFromJson(json, actor = "seed")
+        val pkg = outcome.pkg
+        if (outcome.ok && pkg != null) {
+            registry.activate(
+                id, pkg.versionRaw, actor = "seed",
+                approvedPermissions = pkg.permissions
+            )
         }
     }
 

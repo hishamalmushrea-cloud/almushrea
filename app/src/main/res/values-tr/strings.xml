@@ -1658,6 +1658,9 @@
     <string name="inbox_working">Çalışıyor…</string>
     <string name="inbox_row_description">Gelen kutusu. Sizi bekleyenler: %1$d. Çalışan: %2$d.</string>
     <string name="archive_title">Arşiv</string>
+    <string name="selfdev_title">Öz geliştirme</string>
+    <string name="external_env_title">Dış erişim</string>
+    <string name="usb_hub_title">USB hub</string>
     <string name="archive_search_hint">Arşivlenen sohbetleri arayın</string>
     <string name="archive_empty_title">Arşivlenmiş sohbet yok</string>
     <string name="archive_empty_body">Arşivlenen sohbetler, siz onları geri yükleyene veya silene kadar çekmecenin dışında burada bekler. Arşivlemek için çekmecedeki bir sohbete uzun basın veya otomatik arşivlemenin eskileri toparlamasına izin verin.</string>

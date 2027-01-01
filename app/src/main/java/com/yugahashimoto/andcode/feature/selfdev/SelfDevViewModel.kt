@@ -126,7 +126,12 @@ class SelfDevViewModel(
 
     fun setToolsEnabled(enabled: Boolean) {
         setToolsEnabledPref(enabled)
-        _state.update { it.copy(toolsEnabled = enabled, message = if (enabled) "Guest agent tools enabled" else "Guest agent tools disabled") }
+        _state.update {
+            it.copy(
+                toolsEnabled = enabled,
+                message = if (enabled) "Guest agent tools enabled" else "Guest agent tools disabled"
+            )
+        }
     }
 
     fun setUnrestrictedEnabled(enabled: Boolean) {

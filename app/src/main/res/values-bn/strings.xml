@@ -1501,6 +1501,9 @@
     <string name="inbox_working">কাজ চলছে…</string>
     <string name="inbox_row_description">ইনবক্স। আপনার অপেক্ষায়: %1$d। চলছে: %2$d।</string>
     <string name="archive_title">আর্কাইভ</string>
+    <string name="selfdev_title">স্ব-উন্নয়ন</string>
+    <string name="external_env_title">বাহ্যিক অ্যাক্সেস</string>
+    <string name="usb_hub_title">USB হাব</string>
     <string name="archive_search_hint">আর্কাইভ করা চ্যাট খুঁজুন</string>
     <string name="archive_empty_title">কিছু আর্কাইভ করা নেই</string>
     <string name="archive_empty_body">আর্কাইভ করা চ্যাট ফিরিয়ে আনা বা ডিলিট করার আগ পর্যন্ত ড্রয়ার থেকে সরে এখানে থাকে। আর্কাইভ করতে ড্রয়ারের কোনো চ্যাটে লং-প্রেস করুন, অথবা পুরনো চ্যাট গুছিয়ে নিতে অটো-আর্কাইভ চালু রাখুন।</string>

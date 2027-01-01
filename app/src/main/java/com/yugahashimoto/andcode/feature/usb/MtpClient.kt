@@ -68,10 +68,8 @@ object MtpClient {
     internal fun openOnSession(session: UsbSession) {
         if (sessions.containsKey(session.id)) return
         val (iface, bulkIn, bulkOut) = findMtpInterface(session)
-        if (!UsbCoreService.claimInterfaceInternal(session, iface, force = true)) {
-            throw IllegalArgumentException(
-                "could not claim MTP interface ${iface.id} — it may be claimed by another session"
-            )
+        require(UsbCoreService.claimInterfaceInternal(session, iface, force = true)) {
+            "could not claim MTP interface ${iface.id} — it may be claimed by another session"
         }
         val protocol = MtpProtocol(BulkTransport(session, bulkIn, bulkOut))
         try {
@@ -250,24 +248,37 @@ object MtpClient {
     )
 
     private fun stateOrThrow(sessionId: String): MtpState =
-        sessions[sessionId]
-            ?: throw IllegalArgumentException("no MTP session for $sessionId — mtp_open first")
+        requireNotNull(sessions[sessionId]) {
+            "no MTP session for $sessionId — mtp_open first"
+        }
+
+    /** (Interface, bulk IN, bulk OUT) when [iface] is a usable MTP interface, else null. */
+    private fun mtpTripleOf(
+        iface: UsbInterface?
+    ): Triple<UsbInterface, UsbEndpoint, UsbEndpoint>? {
+        if (iface == null || iface.interfaceClass != UsbConstants.USB_CLASS_STILL_IMAGE) {
+            return null
+        }
+        val endpoints = (0 until iface.endpointCount).mapNotNull { iface.getEndpoint(it) }
+        // Last matching endpoint wins, exactly as the original loop assigned
+        // bulkIn/bulkOut on every match (no selection change in this pass).
+        val bulkIn = endpoints.lastOrNull {
+            it.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
+                it.direction == UsbConstants.USB_DIR_IN
+        }
+        val bulkOut = endpoints.lastOrNull {
+            it.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
+                it.direction != UsbConstants.USB_DIR_IN
+        }
+        return if (bulkIn != null && bulkOut != null) Triple(iface, bulkIn, bulkOut) else null
+    }
 
     private fun findMtpInterface(
         session: UsbSession
     ): Triple<UsbInterface, UsbEndpoint, UsbEndpoint> {
-        for (i in 0 until session.device.interfaceCount) {
-            val iface = session.device.getInterface(i) ?: continue
-            if (iface.interfaceClass != UsbConstants.USB_CLASS_STILL_IMAGE) continue
-            var bulkIn: UsbEndpoint? = null
-            var bulkOut: UsbEndpoint? = null
-            for (e in 0 until iface.endpointCount) {
-                val ep = iface.getEndpoint(e) ?: continue
-                if (ep.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
-                if (ep.direction == UsbConstants.USB_DIR_IN) bulkIn = ep else bulkOut = ep
-            }
-            if (bulkIn != null && bulkOut != null) return Triple(iface, bulkIn, bulkOut)
-        }
+        (0 until session.device.interfaceCount).firstNotNullOfOrNull { index ->
+            mtpTripleOf(session.device.getInterface(index))
+        }?.let { return it }
         throw IllegalArgumentException(
             "device ${session.deviceName} has no MTP/PTP interface " +
                 "(class 6 with bulk IN/OUT) — is the device in MTP/PTP transfer mode?"

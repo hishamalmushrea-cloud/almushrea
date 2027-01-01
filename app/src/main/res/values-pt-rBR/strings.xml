@@ -1646,6 +1646,9 @@
     <string name="inbox_working">Trabalhando…</string>
     <string name="inbox_row_description">Caixa de entrada. Aguardando você: %1$d. Em execução: %2$d.</string>
     <string name="archive_title">Arquivados</string>
+    <string name="selfdev_title">Autodesenvolvimento</string>
+    <string name="external_env_title">Acesso externo</string>
+    <string name="usb_hub_title">Concentrador USB</string>
     <string name="archive_search_hint">Pesquisar conversas arquivadas</string>
     <string name="archive_empty_title">Nada arquivado</string>
     <string name="archive_empty_body">As conversas arquivadas ficam aqui, fora do painel lateral, até que você as restaure ou exclua. Toque e segure uma conversa no painel lateral para arquivá-la, ou deixe o arquivamento automático organizar as antigas.</string>

@@ -1658,6 +1658,9 @@
     <string name="inbox_working">در حال کار…</string>
     <string name="inbox_row_description">صندوق ورودی. منتظر شما: %1$d. در حال اجرا: %2$d.</string>
     <string name="archive_title">بایگانی</string>
+    <string name="selfdev_title">خودتوسعه</string>
+    <string name="external_env_title">دسترسی خارجی</string>
+    <string name="usb_hub_title">هاب USB</string>
     <string name="archive_search_hint">جستجوی گفتگوهای بایگانی‌شده</string>
     <string name="archive_empty_title">چیزی بایگانی نشده</string>
     <string name="archive_empty_body">گفتگوهای بایگانی‌شده تا وقتی بازیابی یا حذفشان کنید، بیرون از کشو اینجا منتظر می‌مانند. برای بایگانی، در کشو روی گفتگو فشار طولانی دهید، یا بگذارید بایگانی خودکار قدیمی‌ها را مرتب کند.</string>
