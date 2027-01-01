@@ -83,7 +83,7 @@ private object EnvAdbKeys {
         val notBefore = Date()
         // Ten years: ADB certs are long-lived device authorizations.
         val notAfter = Date(System.currentTimeMillis() + 10L * 365 * 24 * 60 * 60 * 1000)
-        val serial = BigInteger.valueOf(1 + (Random().nextInt() and 0x7FFFFFFF))
+        val serial = BigInteger.valueOf(1L + (Random().nextInt() and 0x7FFFFFFF))
         val spki = SubjectPublicKeyInfo.getInstance(publicKey.encoded)
         val keyIdentifier = MessageDigest.getInstance("SHA-1").digest(spki.subjectPublicKey.bytes)
         val ski = SubjectKeyIdentifier(keyIdentifier)
@@ -360,11 +360,11 @@ class AdbBridge(context: Context) {
             writeLengthLE(out, (System.currentTimeMillis() / 1000).toInt())
             out.flush()
             val input = stream.openInputStream()
-            val response = readFully(input, 4).toString(Charsets.US_ASCII.name())
+            val response = readFully(input, 4).toString(Charsets.US_ASCII)
             if (response == "FAIL") {
                 val len = readLengthLE(input)
                 throw IllegalArgumentException(
-                    "device rejected push: ${readFully(input, len).toString(Charsets.UTF_8.name())}"
+                    "device rejected push: ${readFully(input, len).toString(Charsets.UTF_8)}"
                 )
             }
             if (response != "OKAY") {
@@ -386,7 +386,7 @@ class AdbBridge(context: Context) {
             out.flush()
             val collected = ByteArrayOutputStream()
             while (true) {
-                val id = readFully(input, 4).toString(Charsets.US_ASCII.name())
+                val id = readFully(input, 4).toString(Charsets.US_ASCII)
                 when (id) {
                     "DATA" -> {
                         val len = readLengthLE(input)
@@ -396,7 +396,7 @@ class AdbBridge(context: Context) {
                     "FAIL" -> {
                         val len = readLengthLE(input)
                         throw IllegalArgumentException(
-                            "device refused pull: ${readFully(input, len).toString(Charsets.UTF_8.name())}"
+                            "device refused pull: ${readFully(input, len).toString(Charsets.UTF_8)}"
                         )
                     }
                     else -> throw IllegalArgumentException("unexpected sync id: $id")

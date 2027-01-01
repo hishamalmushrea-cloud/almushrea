@@ -352,6 +352,10 @@ dependencies {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
     }
     implementation("com.hierynomus:sshj:0.39.0")
+    // Direct compile dependency: BC otherwise reaches only the runtime
+    // classpath (transitive via sshj/libadb), and AdbBridge compiles against it
+    // for ADB certificate generation.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
 
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")
