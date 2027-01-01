@@ -167,6 +167,9 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
         var actualFingerprint: String? = null
         client.addHostKeyVerifier(
             object : HostKeyVerifier {
+                override fun findExistingAlgorithms(hostname: String, port: Int): List<String> =
+                    emptyList()
+
                 override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
                     actualFingerprint = rsaSha256Fingerprint(key)
                     if (expectedFingerprint == null) return true

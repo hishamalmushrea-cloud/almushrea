@@ -356,6 +356,9 @@ dependencies {
     // classpath (transitive via sshj/libadb), and AdbBridge compiles against it
     // for ADB certificate generation.
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
+    // bcpkix carries the JCA cert-builder helpers (org.bouncycastle.cert.jcajce,
+    // operator.jcajce) that bcprov alone lacks; used for the ADB certificate.
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
 
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")

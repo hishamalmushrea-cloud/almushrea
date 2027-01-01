@@ -37,12 +37,10 @@ import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.Security
 import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier
 import org.bouncycastle.asn1.x509.BasicConstraints
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier
-import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateConverter
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -84,14 +82,12 @@ private object EnvAdbKeys {
         // Ten years: ADB certs are long-lived device authorizations.
         val notAfter = Date(System.currentTimeMillis() + 10L * 365 * 24 * 60 * 60 * 1000)
         val serial = BigInteger.valueOf(1L + (Random().nextInt() and 0x7FFFFFFF))
-        val spki = SubjectPublicKeyInfo.getInstance(publicKey.encoded)
-        val keyIdentifier = MessageDigest.getInstance("SHA-1").digest(spki.subjectPublicKey.bytes)
+        val keyIdentifier = MessageDigest.getInstance("SHA-1").digest(publicKey.encoded)
         val ski = SubjectKeyIdentifier(keyIdentifier)
         val builder = JcaX509v3CertificateBuilder(
             subject, serial, notBefore, notAfter, subject, publicKey
         )
         builder.addExtension(Extension.subjectKeyIdentifier, false, ski)
-        builder.addExtension(Extension.authorityKeyIdentifier, false, AuthorityKeyIdentifier(ski))
         builder.addExtension(Extension.keyUsage, false, KeyUsage(KeyUsage.digitalSignature))
         builder.addExtension(Extension.basicConstraints, false, BasicConstraints(true))
         val signer = JcaContentSignerBuilder("SHA512withRSA").setProvider("BC").build(privateKey)
