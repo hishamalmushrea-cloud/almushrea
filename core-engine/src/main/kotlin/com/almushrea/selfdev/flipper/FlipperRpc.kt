@@ -208,11 +208,12 @@ class FlipperRpcSession(
      * has_next=true). Unsolicited frames with other command ids are ignored.
      * Throws [FlipperRpcException] on timeout, device error status, or
      * malformed framing.
+     *
+     * @Synchronized (Phase 2.2): one session owns one byte stream; concurrent
+     * calls would interleave frames and corrupt each other's framing. The
+     * Android bridge serves tools from a thread pool, so serialization lives
+     * here where every caller benefits.
      */
-    // @Synchronized (Phase 2.2): one session owns one byte stream; concurrent
-    // calls would interleave frames and corrupt each other's framing. The
-    // Android bridge serves tools from a thread pool, so serialization lives
-    // here where every caller benefits.
     @Synchronized
     fun call(
         contentField: Int,

@@ -412,7 +412,7 @@ private fun loadUsbHubSnapshot(
             emptyList()
         }
     }.getOrDefault(emptyList())
-    Triple(
+    return Triple(
         UsbCoreService.discoverSnapshots(context),
         UsbCoreService.sessionSnapshots(),
         lines

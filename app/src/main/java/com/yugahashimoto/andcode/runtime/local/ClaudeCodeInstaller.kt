@@ -260,9 +260,7 @@ object ClaudeCodeInstaller {
                 writeText(
                     """
                     try { require("dns").setServers(["1.1.1.1", "8.8.8.8"]); } catch (e) {}
-                    """.trimIndent()
-                        +
-                        "\n",
+                    """.trimIndent() + "\n"
                 )
             }
         }
