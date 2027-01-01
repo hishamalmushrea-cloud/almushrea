@@ -102,6 +102,7 @@ import com.yugahashimoto.andcode.feature.androidcontrol.rememberAndroidControlSt
 import com.yugahashimoto.andcode.feature.androidcontrol.shouldShowAndroidControlSetup
 import com.yugahashimoto.andcode.feature.archive.ArchiveScreen
 import com.yugahashimoto.andcode.feature.archive.ArchiveViewModel
+import com.yugahashimoto.andcode.feature.externalenv.ExternalEnvScreen
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevScreen
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevViewModel
 import com.yugahashimoto.andcode.feature.archive.listArchivedChats
@@ -167,6 +168,7 @@ import com.yugahashimoto.andcode.ui.navigation.ClaudeSettingsActions
 import com.yugahashimoto.andcode.ui.navigation.DRAWER_ROOT_ROUTES
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ANDROID_SETUP
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ARCHIVE
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_EXTERNAL_ENV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SELFDEV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_CHAT
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_GUEST_BROWSER
@@ -2419,6 +2421,13 @@ fun AndCodeApp(
                                 onToggleUnrestricted = selfDevViewModel::setUnrestrictedEnabled,
                                 onPrepareSource = selfDevViewModel::prepareSource,
                                 onFeatureChanged = selfDevViewModel::onFeatureChanged,
+                            )
+                        }
+
+                        composable(ROUTE_EXTERNAL_ENV) {
+                            ExternalEnvScreen(
+                                onBack = { navController.popBackStack() },
+                                preferences = app.preferences,
                             )
                         }
 

@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // libadb-android (in-process ADB client for the External Environment bridge)
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

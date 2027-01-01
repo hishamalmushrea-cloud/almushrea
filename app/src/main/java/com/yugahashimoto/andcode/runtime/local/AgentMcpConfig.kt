@@ -321,7 +321,7 @@ class AgentMcpConfig(
         val AGENT_ORDER = listOf(OPENCODE, CLAUDE, ANTIGRAVITY)
         val AGENTS: Set<String> = AGENT_ORDER.toSet()
 
-        val BUILT_IN = setOf("and-code-android", "and-code-browser", "and-code-schedule", "and-code-settings", "and-code-selfdev")
+        val BUILT_IN = setOf("and-code-android", "and-code-browser", "and-code-schedule", "and-code-settings", "and-code-selfdev", "and-code-externalenv")
 
         private val NAME_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
         private val CONFIG_PATH =

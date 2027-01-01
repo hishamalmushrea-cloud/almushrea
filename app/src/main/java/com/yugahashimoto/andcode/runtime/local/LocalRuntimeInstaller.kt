@@ -689,6 +689,7 @@ class LocalRuntimeInstaller(
         provisionSettingsMcp(rootfs)
         provisionAndroidMcp(rootfs)
         provisionSelfDevMcp(rootfs)
+        provisionExternalEnvMcp(rootfs)
     }
 
     private fun provisionBrowserMcp(rootfs: File) =
@@ -705,6 +706,11 @@ class LocalRuntimeInstaller(
 
     private fun provisionSelfDevMcp(rootfs: File) =
         provisionBuiltInMcp(rootfs, SELFDEV_MCP_NAME, SELFDEV_MCP_BIN, SELFDEV_MCP_TIMEOUT_MILLIS)
+
+    private fun provisionExternalEnvMcp(rootfs: File) =
+        provisionBuiltInMcp(
+            rootfs, EXTERNAL_ENV_MCP_NAME, EXTERNAL_ENV_MCP_BIN, EXTERNAL_ENV_MCP_TIMEOUT_MILLIS
+        )
 
     /**
      * Registers a built-in guest MCP server with every agent (OpenCode, Claude Code, Antigravity)
@@ -751,6 +757,7 @@ class LocalRuntimeInstaller(
             "andcode-schedule-mcp.py" to "andcode-schedule-mcp.py",
             "andcode-settings-mcp.py" to "andcode-settings-mcp.py",
             "andcode-selfdev-mcp.py" to "andcode-selfdev-mcp.py",
+            "andcode-externalenv-mcp.py" to "andcode-externalenv-mcp.py",
             "andcode-android-mcp.py" to "andcode-android-mcp.py",
         ).forEach {
                 (assetName, scriptName) ->
@@ -795,6 +802,13 @@ class LocalRuntimeInstaller(
 
         private const val SELFDEV_MCP_NAME = "and-code-selfdev"
         private const val SELFDEV_MCP_BIN = "/usr/local/bin/andcode-selfdev-mcp.py"
+
+        private const val EXTERNAL_ENV_MCP_NAME = "and-code-externalenv"
+        private const val EXTERNAL_ENV_MCP_BIN = "/usr/local/bin/andcode-externalenv-mcp.py"
+
+        // ADB/SSH/scan operations plus a 120 s user-approval window can exceed the
+        // schedule bridge's budget; keep the guest side comfortably above both.
+        private const val EXTERNAL_ENV_MCP_TIMEOUT_MILLIS = 300000
 
         // Install + smoke-test a feature can involve a full validation pass; keep the
         // schedule bridge's 120 s shape.

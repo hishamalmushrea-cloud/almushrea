@@ -3,6 +3,12 @@ package com.almushrea.selfdev
 import com.almushrea.selfdev.agent.AiProvider
 import com.almushrea.selfdev.bridge.CoreSelfDevEngine
 import com.almushrea.selfdev.bridge.SelfDevBridge
+import com.almushrea.selfdev.env.ConfirmationGate
+import com.almushrea.selfdev.env.ENV_TOOLS
+import com.almushrea.selfdev.env.EnvCapability
+import com.almushrea.selfdev.env.EnvExecutor
+import com.almushrea.selfdev.env.EnvRouter
+import com.almushrea.selfdev.env.envToolByName
 import com.almushrea.selfdev.json.JsonValue
 import com.almushrea.selfdev.json.obj
 import com.almushrea.selfdev.json.str
@@ -632,6 +638,91 @@ fun main() {
         val second = srcEngine.prepareSourceWorkspace().asObjectOrNull()
         check("prepare-source-idempotent", (second?.get("alreadyPrepared") as? JsonBool)?.value == true,
             "$second")
+    }
+
+    // --------------------------------------------- External-environment router + gate
+    section("ExternalEnv: capability gates, confirmations, audit")
+    run {
+        val gate = ConfirmationGate()
+        val auditEvents = mutableListOf<String>()
+        var master = true
+        val caps = mutableMapOf<EnvCapability, Boolean>().apply {
+            EnvCapability.entries.forEach { put(it, true) }
+        }
+        val executed = mutableListOf<String>()
+        val executor = object : EnvExecutor {
+            override fun execute(tool: String, args: Map<String, JsonValue>): JsonValue {
+                executed.add(tool)
+                return JsonString("ran:$tool")
+            }
+        }
+        var autoApprove: Boolean? = true
+        val router = EnvRouter(
+            executor = executor,
+            gate = gate,
+            isMasterEnabled = { master },
+            isCapabilityEnabled = { caps[it] ?: false },
+            onConfirmationNeeded = { _, _, id ->
+                autoApprove?.let { approved ->
+                    Thread { Thread.sleep(30); gate.resolve(id, approved) }.start()
+                }
+            },
+            audit = { event, _ -> auditEvents.add(event) },
+            confirmationTimeoutMs = 400
+        )
+        fun envOk(v: JsonValue): Boolean = (v.asObjectOrNull()?.get("ok") as? JsonBool)?.value == true
+        fun envErr(v: JsonValue): String = v.asObjectOrNull()?.str("error") ?: ""
+
+        val r1 = router.handle("ping", mapOf("host" to JsonString("192.0.2.1")))
+        check("env-safe-tool-runs", envOk(r1) && executed == listOf("ping"), "$r1")
+
+        master = false
+        val r2 = router.handle("ping", mapOf("host" to JsonString("192.0.2.1")))
+        check("env-master-off-refuses", !envOk(r2) && envErr(r2).contains("off") && executed.size == 1, "$r2")
+        master = true
+
+        caps[EnvCapability.ADB] = false
+        val r3 = router.handle("adb_devices", emptyMap())
+        check("env-capability-off-refuses", !envOk(r3) && envErr(r3).contains("ADB") && executed.size == 1, "$r3")
+        caps[EnvCapability.ADB] = true
+
+        val r4 = router.handle(
+            "adb_shell",
+            mapOf("endpoint" to JsonString("10.0.0.2:5555"), "command" to JsonString("id"))
+        )
+        check("env-dangerous-approved-runs", envOk(r4) && executed.last() == "adb_shell", "$r4")
+
+        autoApprove = false
+        val before = executed.size
+        val r5 = router.handle(
+            "adb_shell",
+            mapOf("endpoint" to JsonString("10.0.0.2:5555"), "command" to JsonString("rm -rf /"))
+        )
+        check("env-dangerous-denied-blocked", !envOk(r5) &&
+            envErr(r5).contains("did not approve") && executed.size == before, "$r5")
+
+        autoApprove = null
+        val r6 = router.handle("port_scan", mapOf("host" to JsonString("10.0.0.2")))
+        check("env-dangerous-timeout-denied", !envOk(r6) && executed.size == before, "$r6")
+
+        val r7 = router.handle("nope_tool", emptyMap())
+        check("env-unknown-tool", !envOk(r7) && envErr(r7).contains("unknown tool"), "$r7")
+        check(
+            "env-audit-recorded",
+            auditEvents.containsAll(
+                listOf("env.call", "env.approved", "env.denied", "env.refused.disabled", "env.refused.capability")
+            ),
+            "$auditEvents"
+        )
+        check("env-gate-resolve-unknown", !gate.resolve("no-such-id", true))
+        check(
+            "env-tools-catalog",
+            ENV_TOOLS.map { it.name }.distinct().size == ENV_TOOLS.size && ENV_TOOLS.count { it.dangerous } >= 8,
+            "${ENV_TOOLS.size} tools"
+        )
+        check("env-dangerous-set", setOf("adb_shell", "adb_install", "port_scan", "ssh_exec").all { n ->
+            envToolByName(n)?.dangerous == true
+        })
     }
 
     section("SUMMARY")

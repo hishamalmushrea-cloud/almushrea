@@ -69,6 +69,12 @@ data class AppPreferences(
     val androidDeviceControlEnabled: Boolean = false,
     val selfDevToolsEnabled: Boolean = true,
     val selfDevUnrestrictedEnabled: Boolean = true,
+    val externalEnvEnabled: Boolean = false,
+    val extEnvAdbEnabled: Boolean = false,
+    val extEnvUsbEnabled: Boolean = false,
+    val extEnvNetworkEnabled: Boolean = false,
+    val extEnvSshEnabled: Boolean = false,
+    val extEnvTermuxEnabled: Boolean = false,
     val androidApkInstallEnabled: Boolean = false,
     val androidAgentDisplayEnabled: Boolean = false,
     val rootExecMode: String = "disabled",
@@ -147,6 +153,12 @@ class AppPreferencesRepository(
                 androidDeviceControlEnabled = settings.androidDeviceControlEnabled,
                 selfDevToolsEnabled = settings.selfDevToolsEnabled,
                 selfDevUnrestrictedEnabled = settings.selfDevUnrestrictedEnabled,
+                externalEnvEnabled = settings.externalEnvEnabled,
+                extEnvAdbEnabled = settings.extEnvAdbEnabled,
+                extEnvUsbEnabled = settings.extEnvUsbEnabled,
+                extEnvNetworkEnabled = settings.extEnvNetworkEnabled,
+                extEnvSshEnabled = settings.extEnvSshEnabled,
+                extEnvTermuxEnabled = settings.extEnvTermuxEnabled,
                 androidApkInstallEnabled = settings.androidApkInstallEnabled,
                 androidAgentDisplayEnabled = settings.androidAgentDisplayEnabled,
                 rootExecMode = settings.rootExecMode,
@@ -478,6 +490,36 @@ class AppPreferencesRepository(
     fun setSelfDevUnrestrictedEnabled(enabled: Boolean) {
         settings.selfDevUnrestrictedEnabled = enabled
         mutableState.update { it.copy(selfDevUnrestrictedEnabled = enabled) }
+    }
+
+    fun setExternalEnvEnabled(enabled: Boolean) {
+        settings.externalEnvEnabled = enabled
+        mutableState.update { it.copy(externalEnvEnabled = enabled) }
+    }
+
+    fun setExtEnvAdbEnabled(enabled: Boolean) {
+        settings.extEnvAdbEnabled = enabled
+        mutableState.update { it.copy(extEnvAdbEnabled = enabled) }
+    }
+
+    fun setExtEnvUsbEnabled(enabled: Boolean) {
+        settings.extEnvUsbEnabled = enabled
+        mutableState.update { it.copy(extEnvUsbEnabled = enabled) }
+    }
+
+    fun setExtEnvNetworkEnabled(enabled: Boolean) {
+        settings.extEnvNetworkEnabled = enabled
+        mutableState.update { it.copy(extEnvNetworkEnabled = enabled) }
+    }
+
+    fun setExtEnvSshEnabled(enabled: Boolean) {
+        settings.extEnvSshEnabled = enabled
+        mutableState.update { it.copy(extEnvSshEnabled = enabled) }
+    }
+
+    fun setExtEnvTermuxEnabled(enabled: Boolean) {
+        settings.extEnvTermuxEnabled = enabled
+        mutableState.update { it.copy(extEnvTermuxEnabled = enabled) }
     }
 
     fun setAndroidApkInstallEnabled(enabled: Boolean) {

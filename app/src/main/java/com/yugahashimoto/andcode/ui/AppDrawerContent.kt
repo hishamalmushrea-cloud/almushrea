@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
@@ -49,6 +50,7 @@ import com.yugahashimoto.andcode.runtime.WorkspaceRef
 import com.yugahashimoto.andcode.ui.components.HapticEvent
 import com.yugahashimoto.andcode.ui.components.rememberHaptics
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ARCHIVE
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_EXTERNAL_ENV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SELFDEV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_INBOX
 import com.yugahashimoto.andcode.ui.theme.AndCodeTheme
@@ -328,6 +330,12 @@ fun AppDrawerContent(
                             label = stringResource(R.string.selfdev_title),
                             modifier = item,
                             onClick = { onNavigate(ROUTE_SELFDEV) },
+                        )
+                        DrawerDestinationRow(
+                            icon = Icons.Default.Cable,
+                            label = stringResource(R.string.external_env_title),
+                            modifier = item,
+                            onClick = { onNavigate(ROUTE_EXTERNAL_ENV) },
                         )
                         DrawerDestinationRow(
                             icon = Icons.Default.Settings,

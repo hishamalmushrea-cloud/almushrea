@@ -625,6 +625,38 @@ class SecureSettingsRepository(context: Context) :
         set(value) = preferences.edit().putBoolean(KEY_SELF_DEV_UNRESTRICTED, value).apply()
 
     /**
+     * Master switch for the External Environment bridge (foreground service +
+     * loopback MCP server giving guest agents ADB/USB/network/SSH/Termux tools).
+     * Default OFF: the service — and therefore the listening socket — exists only
+     * while the user enables it in External Access.
+     */
+    var externalEnvEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EXTERNAL_ENV, false)
+        set(value) = preferences.edit().putBoolean(KEY_EXTERNAL_ENV, value).apply()
+
+    /** Per-capability opt-ins for the external bridge; all default OFF (see EnvCapability). */
+
+    var extEnvAdbEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EXT_ENV_ADB, false)
+        set(value) = preferences.edit().putBoolean(KEY_EXT_ENV_ADB, value).apply()
+
+    var extEnvUsbEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EXT_ENV_USB, false)
+        set(value) = preferences.edit().putBoolean(KEY_EXT_ENV_USB, value).apply()
+
+    var extEnvNetworkEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EXT_ENV_NETWORK, false)
+        set(value) = preferences.edit().putBoolean(KEY_EXT_ENV_NETWORK, value).apply()
+
+    var extEnvSshEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EXT_ENV_SSH, false)
+        set(value) = preferences.edit().putBoolean(KEY_EXT_ENV_SSH, value).apply()
+
+    var extEnvTermuxEnabled: Boolean
+        get() = preferences.getBoolean(KEY_EXT_ENV_TERMUX, false)
+        set(value) = preferences.edit().putBoolean(KEY_EXT_ENV_TERMUX, value).apply()
+
+    /**
      * Lets `and-code-android` install APKs over Wireless Debugging, which shows no confirmation on
      * the device. A separate user-only opt-in (default OFF) on top of [androidDeviceControlEnabled].
      */
@@ -863,6 +895,12 @@ class SecureSettingsRepository(context: Context) :
         private const val KEY_ANDROID_DEVICE_CONTROL = "android_device_control"
         private const val KEY_SELF_DEV_TOOLS = "self_dev_tools"
         private const val KEY_SELF_DEV_UNRESTRICTED = "self_dev_unrestricted"
+        private const val KEY_EXTERNAL_ENV = "external_env"
+        private const val KEY_EXT_ENV_ADB = "ext_env_adb"
+        private const val KEY_EXT_ENV_USB = "ext_env_usb"
+        private const val KEY_EXT_ENV_NETWORK = "ext_env_network"
+        private const val KEY_EXT_ENV_SSH = "ext_env_ssh"
+        private const val KEY_EXT_ENV_TERMUX = "ext_env_termux"
         private const val KEY_ANDROID_APK_INSTALL = "android_apk_install"
         private const val KEY_ANDROID_AGENT_DISPLAY = "android_agent_display"
         private const val KEY_ROOT_EXEC_MODE = "root_exec_mode"

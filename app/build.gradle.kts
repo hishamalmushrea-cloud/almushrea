@@ -334,6 +334,11 @@ dependencies {
     // in :core-engine so dynamic features can be installed/activated at runtime
     // without an APK reinstall. See docs/SELFDEV_INTEGRATION.md.
     implementation(project(":core-engine"))
+    // External Environment bridge (in-app agent reaching devices/LAN):
+    // libadb-android = ADB protocol client without an adb binary;
+    // sshj = SSH client for ssh_exec. See feature/externalenv.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("com.hierynomus:sshj:0.39.0")
 
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")

@@ -26,6 +26,18 @@ within the engine's DSL (UI trees, actions, declared tools, permissions catalog)
 The headless e2e (`scripts/selfdev_mcp_e2e.py`) proves exactly that path with a
 hand-authored "focus-timer" feature that is not one of the built-in templates.
 
+## External Environment bridge (devices / LAN / USB / SSH / Termux)
+
+When the user enables **External Access** (drawer entry), a native foreground
+service outside PRoot serves the **`and-code-externalenv`** guest MCP tools
+(`adb_devices/connect/pair/shell/push/pull/install/input`, `usb_devices`,
+`network_scan`, `port_scan`, `ping`, `bluetooth_devices`, `wake_on_lan`,
+`ssh_exec`, `termux_status/termux_run_command`) over a loopback-only,
+token-authenticated HTTP endpoint. The guest agent calls them like any other
+MCP tools; the native side enforces per-capability switches, per-call
+Approve/Deny confirmations for dangerous tools, and a hash-chained audit log.
+Full design, limits and manual test steps: [EXTERNAL_ENV.md](EXTERNAL_ENV.md).
+
 ## How the bridge works (same pattern as schedule/settings)
 
 ```
