@@ -28,10 +28,6 @@ private class FakeContext(private val root: File) : ContextWrapper(null) {
     override fun getExternalFilesDir(type: String?): File? = root
 
     override fun getPackageName(): String = "com.yugahashimoto.andcode"
-
-    override fun getSystemService(name: String?): Any? = null
-
-    override fun <T> getSystemService(serviceClass: Class<T>): T? = null
 }
 
 /**

@@ -1,5 +1,6 @@
 package com.yugahashimoto.andcode.feature.usb
 
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,25 +66,7 @@ fun UsbHubScreen(onBack: () -> Unit) {
 
     fun refresh() {
         scope.launch {
-            val (devs, sess, audit) = withContext(Dispatchers.IO) {
-                val auditFile = File(context.filesDir, "external-env/audit.log")
-                val lines = runCatching {
-                    if (auditFile.isFile) {
-                        AuditLog(auditFile).readAll().takeLast(AUDIT_VISIBLE_LINES).map { entry ->
-                            val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
-                                .format(Date(entry.ts))
-                            "$time  ${entry.event}  ${entry.detail}"
-                        }
-                    } else {
-                        emptyList()
-                    }
-                }.getOrDefault(emptyList())
-                Triple(
-                    UsbCoreService.discoverSnapshots(context),
-                    UsbCoreService.sessionSnapshots(),
-                    lines
-                )
-            }
+            val (devs, sess, audit) = withContext(Dispatchers.IO) { loadUsbHubSnapshot(context) }
             devices = devs
             sessions = sess
             auditLines = audit
@@ -122,201 +105,318 @@ fun UsbHubScreen(onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            Text(
-                "Devices reachable through the USB subsystem — the same core " +
-                    "service the guest agent uses via MCP (usb_devices, usb_open, " +
-                    "transfers, streaming sessions). Permission is per device and " +
-                    "granted through the Android system dialog.",
-                style = MaterialTheme.typography.bodyMedium
+            UsbHubIntro()
+
+            UsbDevicesHeader(busy = busy, onRefresh = { act { } })
+            Spacer(Modifier.height(8.dp))
+            UsbDevicesSection(
+                loaded = loaded,
+                devices = devices,
+                sessions = sessions,
+                busy = busy,
+                context = context,
+                onAct = ::act
             )
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Connected devices",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(onClick = { act { } }, enabled = !busy) { Text("Refresh") }
-            }
-            Spacer(Modifier.height(8.dp))
-            if (!loaded) {
-                Text("Scanning USB bus…", style = MaterialTheme.typography.bodySmall)
-            } else if (devices.isEmpty()) {
-                Text(
-                    "No USB devices detected. Connect a device (USB-C/OTG) and tap Refresh.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
-                devices.forEach { device ->
-                    val session = sessions.firstOrNull { it.deviceName == device.deviceName }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                device.productName.ifBlank { device.deviceName },
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                "${device.manufacturerName} · " +
-                                    "%04x:%04x".format(device.vendorId, device.productId) +
-                                    " · class %02x/%02x/%02x".format(
-                                        device.deviceClass,
-                                        device.deviceSubclass,
-                                        device.deviceProtocol
-                                    ),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                "Profile: ${device.profileName} (${device.profileId}) · " +
-                                    "interfaces: ${device.interfaceCount} · " +
-                                    "endpoints: bulk ${device.bulkInCount}in/" +
-                                    "${device.bulkOutCount}out, interrupt " +
-                                    "${device.interruptInCount}in/${device.interruptOutCount}out" +
-                                    if (device.isocCount > 0) ", isochronous ${device.isocCount}" else "",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            device.serialNumber?.let { serial ->
-                                Text("Serial: $serial", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(
-                                if (device.hasPermission) {
-                                    "Permission: granted"
-                                } else {
-                                    "Permission: not granted (needed to open)"
-                                },
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Row {
-                                if (!device.hasPermission) {
-                                    Button(
-                                        onClick = {
-                                            act {
-                                                UsbCoreService.requestPermission(
-                                                    context, device.deviceName, 120_000L
-                                                )
-                                            }
-                                        },
-                                        enabled = !busy
-                                    ) {
-                                        Text("Request permission")
-                                    }
-                                } else if (session == null) {
-                                    Button(
-                                        onClick = { act { UsbCoreService.open(context, device.deviceName) } },
-                                        enabled = !busy
-                                    ) {
-                                        Text("Open session")
-                                    }
-                                } else {
-                                    Text(
-                                        "Session ${session.sessionId} open",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .align(Alignment.CenterVertically)
-                                    )
-                                    TextButton(
-                                        onClick = { act { UsbCoreService.close(session.sessionId) } },
-                                        enabled = !busy
-                                    ) {
-                                        Text("Close")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
-            Spacer(Modifier.height(20.dp))
-            Text("Active sessions (agent-driven)", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            if (sessions.isEmpty()) {
-                Text(
-                    "No open USB sessions. The agent opens them via usb_open; " +
-                        "you can open one above.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
-                sessions.forEach { session ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                "${session.sessionId} · %04x:%04x".format(
-                                    session.vendorId, session.productId
-                                ),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                "Claimed interfaces: ${session.claimedInterfaces.joinToString()} · " +
-                                    "reader: ${if (session.readerRunning) "running on ep ${session.readerEndpoint}" else "stopped"}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                "RX ${session.rxTotalBytes} B (buffered ${session.rxBufferedBytes}) · " +
-                                    "TX ${session.txTotalBytes} B · dropped ${session.droppedBytes} B",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            session.lastError?.let { error ->
-                                Text(
-                                    "Last error: $error",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            Row {
-                                if (session.readerRunning) {
-                                    TextButton(
-                                        onClick = {
-                                            act { UsbCoreService.sessionStop(session.sessionId) }
-                                        },
-                                        enabled = !busy
-                                    ) {
-                                        Text("Stop reader")
-                                    }
-                                }
-                                TextButton(
-                                    onClick = { act { UsbCoreService.close(session.sessionId) } },
-                                    enabled = !busy
-                                ) {
-                                    Text("Close session")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            UsbSessionsSection(sessions = sessions, busy = busy, onAct = ::act)
 
-            Spacer(Modifier.height(20.dp))
-            Text("Audit log (external environment)", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    if (auditLines.isEmpty()) {
-                        Text(
-                            "No external-environment calls recorded yet.",
-                            style = MaterialTheme.typography.bodySmall
+            UsbAuditSection(auditLines)
+        }
+    }
+}
+
+/** Static intro paragraph. */
+@Composable
+private fun UsbHubIntro() {
+    Text(
+        "Devices reachable through the USB subsystem — the same core " +
+            "service the guest agent uses via MCP (usb_devices, usb_open, " +
+            "transfers, streaming sessions). Permission is per device and " +
+            "granted through the Android system dialog.",
+        style = MaterialTheme.typography.bodyMedium
+    )
+    Spacer(Modifier.height(12.dp))
+}
+
+/** "Connected devices" heading with the manual refresh action. */
+@Composable
+private fun UsbDevicesHeader(busy: Boolean, onRefresh: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Connected devices",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
+        Button(onClick = { onRefresh() }, enabled = !busy) { Text("Refresh") }
+    }
+}
+
+/** Device list area: loading, empty and populated states. */
+@Composable
+private fun UsbDevicesSection(
+    loaded: Boolean,
+    devices: List<UsbDeviceSnapshot>,
+    sessions: List<UsbSessionSnapshot>,
+    busy: Boolean,
+    context: Context,
+    onAct: (() -> Unit) -> Unit
+) {
+    if (!loaded) {
+        Text("Scanning USB bus…", style = MaterialTheme.typography.bodySmall)
+    } else if (devices.isEmpty()) {
+        Text(
+            "No USB devices detected. Connect a device (USB-C/OTG) and tap Refresh.",
+            style = MaterialTheme.typography.bodySmall
+        )
+    } else {
+        devices.forEach { device ->
+            UsbDeviceCard(
+                device = device,
+                session = sessions.firstOrNull { it.deviceName == device.deviceName },
+                busy = busy,
+                context = context,
+                onAct = onAct
+            )
+        }
+    }
+}
+
+/** One connected-device card: identity, profile, permission and actions. */
+@Composable
+private fun UsbDeviceCard(
+    device: UsbDeviceSnapshot,
+    session: UsbSessionSnapshot?,
+    busy: Boolean,
+    context: Context,
+    onAct: (() -> Unit) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                device.productName.ifBlank { device.deviceName },
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                "${device.manufacturerName} · " +
+                    "%04x:%04x".format(device.vendorId, device.productId) +
+                    " · class %02x/%02x/%02x".format(
+                        device.deviceClass,
+                        device.deviceSubclass,
+                        device.deviceProtocol
+                    ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "Profile: ${device.profileName} (${device.profileId}) · " +
+                    "interfaces: ${device.interfaceCount} · " +
+                    "endpoints: bulk ${device.bulkInCount}in/" +
+                    "${device.bulkOutCount}out, interrupt " +
+                    "${device.interruptInCount}in/${device.interruptOutCount}out" +
+                    if (device.isocCount > 0) ", isochronous ${device.isocCount}" else "",
+                style = MaterialTheme.typography.bodySmall
+            )
+            device.serialNumber?.let { serial ->
+                Text("Serial: $serial", style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                if (device.hasPermission) {
+                    "Permission: granted"
+                } else {
+                    "Permission: not granted (needed to open)"
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
+            UsbDeviceActions(
+                device = device,
+                session = session,
+                busy = busy,
+                context = context,
+                onAct = onAct
+            )
+        }
+    }
+}
+
+/** Per-device action row: request permission, open, or show/close the live session. */
+@Composable
+private fun UsbDeviceActions(
+    device: UsbDeviceSnapshot,
+    session: UsbSessionSnapshot?,
+    busy: Boolean,
+    context: Context,
+    onAct: (() -> Unit) -> Unit
+) {
+    Row {
+        if (!device.hasPermission) {
+            Button(
+                onClick = {
+                    onAct {
+                        UsbCoreService.requestPermission(
+                            context, device.deviceName, 120_000L
                         )
-                    } else {
-                        auditLines.forEach { line ->
-                            Text(
-                                line,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
                     }
+                },
+                enabled = !busy
+            ) {
+                Text("Request permission")
+            }
+        } else if (session == null) {
+            Button(
+                onClick = { onAct { UsbCoreService.open(context, device.deviceName) } },
+                enabled = !busy
+            ) {
+                Text("Open session")
+            }
+        } else {
+            Text(
+                "Session ${session.sessionId} open",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .weight(1f)
+                    .align(Alignment.CenterVertically)
+            )
+            TextButton(
+                onClick = { onAct { UsbCoreService.close(session.sessionId) } },
+                enabled = !busy
+            ) {
+                Text("Close")
+            }
+        }
+    }
+}
+
+/** Open-session list area with one card per session. */
+@Composable
+private fun UsbSessionsSection(
+    sessions: List<UsbSessionSnapshot>,
+    busy: Boolean,
+    onAct: (() -> Unit) -> Unit
+) {
+    Spacer(Modifier.height(20.dp))
+    Text("Active sessions (agent-driven)", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(8.dp))
+    if (sessions.isEmpty()) {
+        Text(
+            "No open USB sessions. The agent opens them via usb_open; " +
+                "you can open one above.",
+            style = MaterialTheme.typography.bodySmall
+        )
+    } else {
+        sessions.forEach { session ->
+            UsbSessionCard(session = session, busy = busy, onAct = onAct)
+        }
+    }
+}
+
+/** One open-session card: counters, last error and reader controls. */
+@Composable
+private fun UsbSessionCard(
+    session: UsbSessionSnapshot,
+    busy: Boolean,
+    onAct: (() -> Unit) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                "${session.sessionId} · %04x:%04x".format(
+                    session.vendorId, session.productId
+                ),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                "Claimed interfaces: ${session.claimedInterfaces.joinToString()} · " +
+                    "reader: ${if (session.readerRunning) "running on ep ${session.readerEndpoint}" else "stopped"}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "RX ${session.rxTotalBytes} B (buffered ${session.rxBufferedBytes}) · " +
+                    "TX ${session.txTotalBytes} B · dropped ${session.droppedBytes} B",
+                style = MaterialTheme.typography.bodySmall
+            )
+            session.lastError?.let { error ->
+                Text(
+                    "Last error: $error",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Row {
+                if (session.readerRunning) {
+                    TextButton(
+                        onClick = {
+                            onAct { UsbCoreService.sessionStop(session.sessionId) }
+                        },
+                        enabled = !busy
+                    ) {
+                        Text("Stop reader")
+                    }
+                }
+                TextButton(
+                    onClick = { onAct { UsbCoreService.close(session.sessionId) } },
+                    enabled = !busy
+                ) {
+                    Text("Close session")
                 }
             }
         }
     }
+}
+}
+/** Shared external-environment audit log card. */
+@Composable
+private fun UsbAuditSection(auditLines: List<String>) {
+    Spacer(Modifier.height(20.dp))
+    Text("Audit log (external environment)", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(8.dp))
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            if (auditLines.isEmpty()) {
+                Text(
+                    "No external-environment calls recorded yet.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                auditLines.forEach { line ->
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Reads devices, sessions and audit lines off the IO dispatcher. */
+private fun loadUsbHubSnapshot(
+    context: Context
+): Triple<List<UsbDeviceSnapshot>, List<UsbSessionSnapshot>, List<String>> {
+    val auditFile = File(context.filesDir, "external-env/audit.log")
+    val lines = runCatching {
+        if (auditFile.isFile) {
+            AuditLog(auditFile).readAll().takeLast(AUDIT_VISIBLE_LINES).map { entry ->
+                val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                    .format(Date(entry.ts))
+                "$time  ${entry.event}  ${entry.detail}"
+            }
+        } else {
+            emptyList()
+        }
+    }.getOrDefault(emptyList())
+    Triple(
+        UsbCoreService.discoverSnapshots(context),
+        UsbCoreService.sessionSnapshots(),
+        lines
+    )
 }
 
 private const val AUDIT_VISIBLE_LINES = 50

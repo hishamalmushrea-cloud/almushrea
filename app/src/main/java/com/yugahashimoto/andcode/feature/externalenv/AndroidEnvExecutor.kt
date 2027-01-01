@@ -98,6 +98,7 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
     override fun execute(tool: String, args: Map<String, JsonValue>): JsonValue =
         dispatchAdb(tool, args)
             ?: dispatchUsbCore(tool, args)
+            ?: dispatchUsbIo(tool, args)
             ?: dispatchSerialHid(tool, args)
             ?: dispatchMtpFlipper(tool, args)
             ?: dispatchNetworkMisc(tool, args)
@@ -169,6 +170,12 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
                 envInt(args, "length", 0),
                 envInt(args, "timeoutMs", 5000)
             )
+            else -> null
+        }
+
+    /** usb bulk/session transfer tools. Returns null when [tool] is not in this group. */
+    private fun dispatchUsbIo(tool: String, args: Map<String, JsonValue>): JsonValue? =
+        when (tool) {
             "usb_bulk_read" -> UsbCoreService.bulkRead(
                 envRequired(args, "sessionId"),
                 envIntRequired(args, "endpoint"),

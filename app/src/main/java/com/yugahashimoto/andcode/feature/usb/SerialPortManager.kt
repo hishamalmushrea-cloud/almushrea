@@ -286,13 +286,6 @@ object SerialPortManager {
         runCatching { attached.port.close() }
     }
 
-    private fun drainBlocking(buffer: UsbRxBuffer, maxBytes: Int, timeoutMs: Int): ByteArray {
-        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0)
-        while (true) {
-            if (buffer.size() > 0) return buffer.drain(maxBytes)
-            if (System.currentTimeMillis() >= deadline) return ByteArray(0)
-            Thread.sleep(10)
-        }
     }
 
     private fun attachedOrThrow(sessionId: String): AttachedPort =
@@ -302,21 +295,31 @@ object SerialPortManager {
             )
 
 
-    private fun stopBitsConstant(stopBits: String): Int = when (stopBits) {
-        "1" -> UsbSerialPort.STOPBITS_1
-        "1.5" -> UsbSerialPort.STOPBITS_1_5
-        "2" -> UsbSerialPort.STOPBITS_2
-        else -> throw IllegalArgumentException("stopBits must be \"1\", \"1.5\", or \"2\"")
+
+}
+
+private fun drainBlocking(buffer: UsbRxBuffer, maxBytes: Int, timeoutMs: Int): ByteArray {
+    val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0)
+    while (true) {
+        if (buffer.size() > 0) return buffer.drain(maxBytes)
+        if (System.currentTimeMillis() >= deadline) return ByteArray(0)
+        Thread.sleep(10)
     }
 
-    private fun parityConstant(parity: String): Int = when (parity.lowercase()) {
-        "none" -> UsbSerialPort.PARITY_NONE
-        "odd" -> UsbSerialPort.PARITY_ODD
-        "even" -> UsbSerialPort.PARITY_EVEN
-        "mark" -> UsbSerialPort.PARITY_MARK
-        "space" -> UsbSerialPort.PARITY_SPACE
-        else -> throw IllegalArgumentException(
-            "parity must be none/odd/even/mark/space"
-        )
-    }
+private fun stopBitsConstant(stopBits: String): Int = when (stopBits) {
+    "1" -> UsbSerialPort.STOPBITS_1
+    "1.5" -> UsbSerialPort.STOPBITS_1_5
+    "2" -> UsbSerialPort.STOPBITS_2
+    else -> throw IllegalArgumentException("stopBits must be \"1\", \"1.5\", or \"2\"")
+}
+
+private fun parityConstant(parity: String): Int = when (parity.lowercase()) {
+    "none" -> UsbSerialPort.PARITY_NONE
+    "odd" -> UsbSerialPort.PARITY_ODD
+    "even" -> UsbSerialPort.PARITY_EVEN
+    "mark" -> UsbSerialPort.PARITY_MARK
+    "space" -> UsbSerialPort.PARITY_SPACE
+    else -> throw IllegalArgumentException(
+        "parity must be none/odd/even/mark/space"
+    )
 }

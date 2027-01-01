@@ -104,6 +104,11 @@ import com.yugahashimoto.andcode.feature.archive.ArchiveScreen
 import com.yugahashimoto.andcode.feature.archive.ArchiveViewModel
 import com.yugahashimoto.andcode.feature.externalenv.ExternalEnvScreen
 import com.yugahashimoto.andcode.feature.usb.UsbHubScreen
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevFeatureCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevNavigationCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevStudioCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevToggleCallbacks
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevScreen
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevViewModel
 import com.yugahashimoto.andcode.feature.archive.listArchivedChats
@@ -2410,19 +2415,29 @@ fun AndCodeApp(
                             SelfDevScreen(
                                 state = selfDevState,
                                 runtimeFor = app.selfDevStore::runtimeFor,
-                                onBack = { navController.popBackStack() },
-                                onRequestChange = selfDevViewModel::setRequest,
-                                onGeneratePlan = selfDevViewModel::generatePlan,
-                                onExecute = selfDevViewModel::executeRequest,
-                                onActivateExecuted = selfDevViewModel::activateExecuted,
-                                onOpenFeature = selfDevViewModel::select,
-                                onActivate = selfDevViewModel::activate,
-                                onRollback = selfDevViewModel::rollback,
-                                onDisable = selfDevViewModel::disable,
-                                onToggleTools = selfDevViewModel::setToolsEnabled,
-                                onToggleUnrestricted = selfDevViewModel::setUnrestrictedEnabled,
-                                onPrepareSource = selfDevViewModel::prepareSource,
-                                onFeatureChanged = selfDevViewModel::onFeatureChanged,
+                                callbacks = SelfDevCallbacks(
+                                    navigation = SelfDevNavigationCallbacks(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenFeature = selfDevViewModel::select,
+                                        onFeatureChanged = selfDevViewModel::onFeatureChanged,
+                                    ),
+                                    studio = SelfDevStudioCallbacks(
+                                        onRequestChange = selfDevViewModel::setRequest,
+                                        onGeneratePlan = selfDevViewModel::generatePlan,
+                                        onExecute = selfDevViewModel::executeRequest,
+                                        onActivateExecuted = selfDevViewModel::activateExecuted,
+                                        onPrepareSource = selfDevViewModel::prepareSource,
+                                    ),
+                                    featureActions = SelfDevFeatureCallbacks(
+                                        onActivate = selfDevViewModel::activate,
+                                        onRollback = selfDevViewModel::rollback,
+                                        onDisable = selfDevViewModel::disable,
+                                    ),
+                                    toggles = SelfDevToggleCallbacks(
+                                        onToggleTools = selfDevViewModel::setToolsEnabled,
+                                        onToggleUnrestricted = selfDevViewModel::setUnrestrictedEnabled,
+                                    ),
+                                ),
                             )
                         }
 

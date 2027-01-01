@@ -95,81 +95,13 @@ private fun UiNodeView(
             node.children.forEach { UiNodeView(it, runtime, tick, onEffect) }
         }
 
-        "text" -> {
-            val bindKey = (node.props["bindState"] as? JsonString)?.value
-            val text = if (bindKey != null) {
-                when (val v = runtime.state[bindKey]) {
-                    is JsonArray -> v.items.joinToString("\n") { it.toPlainString() }
-                    null -> ""
-                    else -> v.toPlainString()
-                }
-            } else node.text.orEmpty()
-            val bold = (node.props["bold"] as? JsonBool)?.value == true
-            val style = when ((node.props["size"] as? JsonString)?.value) {
-                "title" -> MaterialTheme.typography.headlineSmall
-                "subtitle" -> MaterialTheme.typography.titleMedium
-                else -> MaterialTheme.typography.bodyMedium
-            }
-            Text(
-                text = text,
-                style = style,
-                fontWeight = if (bold) FontWeight.Bold else null
-            )
-        }
+        "text" -> UiTextNode(node, runtime)
 
-        "button" -> {
-            val label = node.text.orEmpty()
-            if ((node.props["variant"] as? JsonString)?.value == "outlined") {
-                OutlinedButton(onClick = { dispatch() }) { Text(label) }
-            } else {
-                Button(onClick = { dispatch() }) { Text(label) }
-            }
-        }
+        "button" -> UiButtonNode(node) { dispatch() }
 
-        "textField", "searchField" -> {
-            val fieldId = node.id ?: "field"
-            val mirrored = (runtime.state["input:$fieldId"] as? JsonString)?.value ?: ""
-            var value by remember(node.id) { mutableStateOf(mirrored) }
-            OutlinedTextField(
-                value = value,
-                onValueChange = { newValue ->
-                    value = newValue
-                    // Mirror the edit into runtime state so {"$input": id} resolves it.
-                    runtime.dispatch(
-                        listOf(
-                            ActionSpec(
-                                "set",
-                                mapOf(
-                                    "key" to JsonString("input:$fieldId"),
-                                    "value" to JsonString(newValue)
-                                )
-                            )
-                        )
-                    )
-                },
-                label = { Text((node.props["hint"] as? JsonString)?.value ?: fieldId) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        "textField", "searchField" -> UiTextFieldNode(node, runtime)
 
-        "list" -> {
-            val itemsKey = (node.props["itemsState"] as? JsonString)?.value
-            val items = ((runtime.state[itemsKey] as? JsonArray)?.items
-                ?.map { it.toPlainString() } ?: emptyList())
-            val emptyText = (node.props["emptyText"] as? JsonString)?.value
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                if (items.isEmpty()) {
-                    if (emptyText != null) {
-                        Text(emptyText, style = MaterialTheme.typography.bodyMedium)
-                    }
-                } else {
-                    items.forEach { item ->
-                        Text("• $item", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
+        "list" -> UiListNode(node, runtime)
 
         "card" -> Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -190,5 +122,89 @@ private fun UiNodeView(
         )
 
         else -> Text(node.text.orEmpty())
+    }
+}
+
+/** Static/bound text node: resolves bindState against runtime state. */
+@Composable
+private fun UiTextNode(node: UiNode, runtime: DynamicRuntime) {
+    val bindKey = (node.props["bindState"] as? JsonString)?.value
+    val text = if (bindKey != null) {
+        when (val v = runtime.state[bindKey]) {
+            is JsonArray -> v.items.joinToString("\n") { it.toPlainString() }
+            null -> ""
+            else -> v.toPlainString()
+        }
+    } else node.text.orEmpty()
+    val bold = (node.props["bold"] as? JsonBool)?.value == true
+    val style = when ((node.props["size"] as? JsonString)?.value) {
+        "title" -> MaterialTheme.typography.headlineSmall
+        "subtitle" -> MaterialTheme.typography.titleMedium
+        else -> MaterialTheme.typography.bodyMedium
+    }
+    Text(
+        text = text,
+        style = style,
+        fontWeight = if (bold) FontWeight.Bold else null
+    )
+}
+
+/** Filled/outlined button node dispatching its onClick actions. */
+@Composable
+private fun UiButtonNode(node: UiNode, onAction: () -> Unit) {
+    val label = node.text.orEmpty()
+    if ((node.props["variant"] as? JsonString)?.value == "outlined") {
+        OutlinedButton(onClick = { onAction() }) { Text(label) }
+    } else {
+        Button(onClick = { onAction() }) { Text(label) }
+    }
+}
+
+/** Text input node mirrored into runtime state under "input:<id>". */
+@Composable
+private fun UiTextFieldNode(node: UiNode, runtime: DynamicRuntime) {
+    val fieldId = node.id ?: "field"
+    val mirrored = (runtime.state["input:$fieldId"] as? JsonString)?.value ?: ""
+    var value by remember(node.id) { mutableStateOf(mirrored) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = { newValue ->
+            value = newValue
+            // Mirror the edit into runtime state so {"$input": id} resolves it.
+            runtime.dispatch(
+                listOf(
+                    ActionSpec(
+                        "set",
+                        mapOf(
+                            "key" to JsonString("input:$fieldId"),
+                            "value" to JsonString(newValue)
+                        )
+                    )
+                )
+            )
+        },
+        label = { Text((node.props["hint"] as? JsonString)?.value ?: fieldId) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+/** Bullet list node bound to a JsonArray state entry. */
+@Composable
+private fun UiListNode(node: UiNode, runtime: DynamicRuntime) {
+    val itemsKey = (node.props["itemsState"] as? JsonString)?.value
+    val items = ((runtime.state[itemsKey] as? JsonArray)?.items
+        ?.map { it.toPlainString() } ?: emptyList())
+    val emptyText = (node.props["emptyText"] as? JsonString)?.value
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (items.isEmpty()) {
+            if (emptyText != null) {
+                Text(emptyText, style = MaterialTheme.typography.bodyMedium)
+            }
+        } else {
+            items.forEach { item ->
+                Text("• $item", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
