@@ -42,6 +42,11 @@ class EnvHttpServer(
     private val port: Int = PORT
 ) {
 
+    init {
+        // Phase 2.2 (F9): a blank token must never silently disable auth.
+        require(token.isNotBlank()) { "EnvHttpServer requires a non-blank token" }
+    }
+
     @Volatile
     private var running = false
 
@@ -80,6 +85,9 @@ class EnvHttpServer(
 
     private fun handle(client: Socket) {
         client.use { socket ->
+            // Phase 2.2 (F9): bound every read so a stalled/slow client
+            // cannot pin a pool thread (or the server) forever.
+            socket.soTimeout = READ_TIMEOUT_MS
             try {
                 val input = BufferedInputStream(socket.getInputStream())
                 val (code, body) = dispatch(input)
@@ -96,9 +104,15 @@ class EnvHttpServer(
         val method = parts.getOrNull(0) ?: ""
         val path = parts.getOrNull(1)?.substringBefore('?') ?: ""
         val headers = mutableMapOf<String, String>()
+        var headerCount = 0
         while (true) {
             val line = readLine(input) ?: break
             if (line.isEmpty()) break
+            // Phase 2.2 (F9): cap header count so a flooding client cannot
+            // hold the connection open with an unbounded header block.
+            if (++headerCount > MAX_HEADERS) {
+                return 431 to """{"error":"too many headers"}"""
+            }
             val idx = line.indexOf(':')
             if (idx > 0) {
                 headers[line.substring(0, idx).trim().lowercase()] =
@@ -121,7 +135,8 @@ class EnvHttpServer(
             return 200 to """{"ok":true}"""
         }
         if (path != "/mcp") return 404 to """{"error":"not found"}"""
-        if (!token.isNullOrBlank() && headers["x-env-token"] != token) {
+        val presented = headers["x-env-token"]
+        if (presented == null || !tokenMatches(presented)) {
             return 401 to """{"error":"unauthorized"}"""
         }
         if (method != "POST") return 405 to """{"error":"method not allowed"}"""
@@ -240,6 +255,7 @@ class EnvHttpServer(
             401 -> "Unauthorized"
             404 -> "Not Found"
             405 -> "Method Not Allowed"
+            431 -> "Request Header Fields Too Large"
             else -> "Error"
         }
         val bodyBytes = body.toByteArray(Charsets.UTF_8)
@@ -252,6 +268,12 @@ class EnvHttpServer(
         output.flush()
     }
 
+    private fun tokenMatches(presented: String): Boolean =
+        java.security.MessageDigest.isEqual(
+            presented.toByteArray(Charsets.UTF_8),
+            token.toByteArray(Charsets.UTF_8)
+        )
+
     private fun readLine(input: InputStream): String? {
         val buffer = ByteArrayOutputStream()
         while (true) {
@@ -259,6 +281,9 @@ class EnvHttpServer(
             if (byte < 0) return if (buffer.size() == 0) null else buffer.toString(Charsets.US_ASCII.name())
             if (byte == '\n'.code) break
             if (byte != '\r'.code) buffer.write(byte)
+            // Phase 2.2 (F9): bound line length (a peer that never sends
+            // '\n' previously grew this buffer without limit).
+            if (buffer.size() > MAX_LINE_BYTES) return null
         }
         return buffer.toString(Charsets.US_ASCII.name())
     }
@@ -278,5 +303,8 @@ class EnvHttpServer(
         /** Fixed loopback port; also written to the guest token file for discovery. */
         const val PORT = 28741
         const val MAX_BODY_BYTES = 1024 * 1024
+        const val READ_TIMEOUT_MS = 10_000
+        const val MAX_LINE_BYTES = 8192
+        const val MAX_HEADERS = 64
     }
 }

@@ -13,10 +13,18 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.hardware.usb.UsbRequest
 import android.os.Build
+import com.almushrea.selfdev.env.EndpointInfo
+import com.almushrea.selfdev.env.EndpointKind
+import com.almushrea.selfdev.env.UsbDriverDescriptor
 import com.almushrea.selfdev.env.UsbDriverRegistry
+import com.almushrea.selfdev.env.UsbDrivers
 import com.almushrea.selfdev.env.UsbIdInfo
 import com.almushrea.selfdev.env.UsbProfile
 import com.almushrea.selfdev.env.UsbRxBuffer
+import com.almushrea.selfdev.env.UsbSessionRef
+import com.almushrea.selfdev.env.rawClaimRefusal
+import com.almushrea.selfdev.env.rawTransferRefusal
+import com.almushrea.selfdev.env.sessionsToInvalidateOnDetach
 import com.almushrea.selfdev.env.usbHexDecode
 import com.almushrea.selfdev.env.usbHexEncode
 import com.almushrea.selfdev.json.JsonArray
@@ -26,6 +34,7 @@ import com.almushrea.selfdev.json.JsonNumber
 import com.almushrea.selfdev.json.JsonObject
 import com.almushrea.selfdev.json.JsonString
 import com.almushrea.selfdev.json.JsonValue
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -189,6 +198,17 @@ object UsbCoreService {
                 "productId" to JsonNumber(device.productId.toString()),
                 "profile" to profileJson(profile),
                 "permissionGranted" to JsonBool(granted),
+                "driver" to (UsbDrivers.driverFor(
+                    UsbIdInfo(
+                        vendorId = device.vendorId,
+                        productId = device.productId,
+                        deviceClass = device.deviceClass,
+                        deviceSubclass = device.deviceSubclass,
+                        deviceProtocol = device.deviceProtocol,
+                        manufacturerName = device.manufacturerName ?: "",
+                        productName = device.productName ?: ""
+                    )
+                )?.let { driverJson(it.descriptor) } ?: JsonNull),
                 "endpoints" to JsonObject(
                     byType.mapValues { (_, addrs) ->
                         JsonArray(addrs.map { JsonNumber(it.toString()) })
@@ -266,19 +286,34 @@ object UsbCoreService {
             if (receiverRegistered) return
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(receiverContext: Context, intent: Intent) {
-                    val name = intent.getStringExtra(EXTRA_DEVICE_NAME) ?: return
-                    val granted = intent.getBooleanExtra(
-                        UsbManager.EXTRA_PERMISSION_GRANTED, false
-                    )
-                    val pending = synchronized(pendingLock) { pendingPermissions[name] }
-                        ?: return
-                    pending.granted = granted
-                    pending.latch.countDown()
+                    when (intent.action) {
+                        UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                            val device = intent.getParcelableExtra<UsbDevice>(
+                                UsbManager.EXTRA_DEVICE
+                            )
+                            invalidateSessionsForDevice(device?.deviceName)
+                        }
+                        ACTION_PERMISSION -> {
+                            val name = intent.getStringExtra(EXTRA_DEVICE_NAME) ?: return
+                            val granted = intent.getBooleanExtra(
+                                UsbManager.EXTRA_PERMISSION_GRANTED, false
+                            )
+                            val pending = synchronized(pendingLock) { pendingPermissions[name] }
+                                ?: return
+                            pending.granted = granted
+                            pending.latch.countDown()
+                        }
+                    }
                 }
             }
             val filter = IntentFilter(ACTION_PERMISSION)
+                .apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
+            // NOT_EXPORTED (Phase 2.2): the permission result is delivered by
+            // the SYSTEM to our own PendingIntent (FLAG_MUTABLE), and detach
+            // broadcasts are system broadcasts — neither needs EXPORTED, and
+            // EXPORTED let any app spoof a grant.
             if (Build.VERSION.SDK_INT >= 33) {
-                context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 @Suppress("DEPRECATION")
                 context.registerReceiver(receiver, filter)
@@ -287,14 +322,44 @@ object UsbCoreService {
         }
     }
 
+    /**
+     * Phase 2.2: a physical detach invalidates every still-open session bound
+     * to the device (F2 — the connection object is dead with the hardware).
+     * Closing runs the normal teardown chain in [closeSession], so driver
+     * guards, serial ports, HID caches and MTP state are released too.
+     * A blank/unparseable device name invalidates nothing (never guess).
+     */
+    fun invalidateSessionsForDevice(deviceName: String?) {
+        val refs = sessions.values.map { UsbSessionRef(it.id, it.deviceName, it.closed) }
+        sessionsToInvalidateOnDetach(refs, deviceName).forEach { id ->
+            sessions[id]?.let { closeSession(it) }
+        }
+    }
+
     // ================================ Sessions ================================
 
-    fun open(context: Context, selector: String): JsonValue {
+    /**
+     * Phase 2.2 raw-tool/driver conflict gate: raw transfers and claims are
+     * refused while a protocol driver owns the session (the guard in
+     * [UsbDriverManager] is the source of truth). Internal typed transfers
+     * used by the protocol handlers themselves are unaffected.
+     */
+    private fun refuseIfDriverAttached(sessionId: String, tool: String) {
+        rawTransferRefusal(UsbDriverManager.attachedDriverId(sessionId), tool)
+            ?.let { throw IllegalArgumentException(it) }
+    }
+
+    /**
+     * Opens (or returns the live) core session for a selector. Shared by the
+     * usb_open JSON tool and protocol clients (MTP) in this package.
+     */
+    internal fun openSessionBySelector(context: Context, selector: String): UsbSession {
+        ensureReceiverRegistered(context)
         val manager = managerOrThrow(context)
         val device = findDevice(manager, selector)
         val deviceName = device.deviceName ?: ""
-        sessions.values.firstOrNull { it.deviceName == deviceName && !it.closed }?.let { existing ->
-            return sessionJson(existing, alreadyOpen = true)
+        sessions.values.firstOrNull { it.deviceName == deviceName && !it.closed }?.let {
+            return it
         }
         if (!manager.hasPermission(device)) {
             throw IllegalArgumentException(
@@ -313,8 +378,28 @@ object UsbCoreService {
             device = device,
             connection = connection
         )
+        session.driverId = UsbDrivers.driverFor(
+            UsbIdInfo(
+                vendorId = device.vendorId,
+                productId = device.productId,
+                deviceClass = device.deviceClass,
+                deviceSubclass = device.deviceSubclass,
+                deviceProtocol = device.deviceProtocol,
+                manufacturerName = device.manufacturerName ?: "",
+                productName = device.productName ?: ""
+            )
+        )?.descriptor?.id
         sessions[session.id] = session
-        return sessionJson(session, alreadyOpen = false)
+        return session
+    }
+
+    fun open(context: Context, selector: String): JsonValue {
+        val deviceName = findDevice(managerOrThrow(context), selector).deviceName ?: ""
+        val alreadyOpen = sessions.values.any {
+            it.deviceName == deviceName && !it.closed
+        }
+        val session = openSessionBySelector(context, selector)
+        return sessionJson(session, alreadyOpen = alreadyOpen)
     }
 
     fun close(sessionId: String): JsonValue {
@@ -345,16 +430,18 @@ object UsbCoreService {
             ?: throw IllegalArgumentException(
                 "device ${session.deviceName} has no interface with id $interfaceId"
             )
-        val ok = session.connection.claimInterface(iface, force)
-        if (!ok) {
-            session.lastError = "claimInterface($interfaceId) failed"
+        rawClaimRefusal(
+            UsbDriverManager.attachedDriverId(sessionId),
+            alreadyClaimed = false,
+            interfaceClass = iface.interfaceClass
+        )?.let { throw IllegalArgumentException(it) }
+        if (!claimInterfaceInternal(session, iface, force)) {
             throw IllegalArgumentException(
                 "claimInterface($interfaceId) failed — the device may be in use by " +
                     "the kernel/another app${if (force) "" else "; retry with force=true " +
                     "only if detaching the kernel driver is intended"}"
             )
         }
-        session.claimedInterfaces[interfaceId] = iface
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "claimed" to JsonBool(true),
@@ -368,6 +455,19 @@ object UsbCoreService {
                 "sessionId" to JsonString(sessionId)
             )
         )
+    }
+
+    internal fun claimInterfaceInternal(
+        session: UsbSession, iface: UsbInterface, force: Boolean
+    ): Boolean {
+        if (session.claimedInterfaces.containsKey(iface.id)) return true
+        val ok = session.connection.claimInterface(iface, force)
+        if (!ok) {
+            session.lastError = "claimInterface(${iface.id}) failed"
+            return false
+        }
+        session.claimedInterfaces[iface.id] = iface
+        return true
     }
 
     fun releaseInterface(sessionId: String, interfaceId: Int): JsonValue {
@@ -401,6 +501,7 @@ object UsbCoreService {
         length: Int,
         timeoutMs: Int
     ): JsonValue {
+        refuseIfDriverAttached(sessionId, "usb_control_transfer")
         val session = sessionOrThrow(sessionId)
         val timeout = requireTimeout(timeoutMs)
         return if (dataHex != null) {
@@ -452,6 +553,7 @@ object UsbCoreService {
     }
 
     fun bulkRead(sessionId: String, endpointAddress: Int, length: Int, timeoutMs: Int): JsonValue {
+        refuseIfDriverAttached(sessionId, "usb_bulk_read")
         val session = sessionOrThrow(sessionId)
         require(length in 1..MAX_TRANSFER_BYTES) {
             "length must be 1..$MAX_TRANSFER_BYTES, was $length"
@@ -494,6 +596,7 @@ object UsbCoreService {
         timeoutMs: Int,
         allowInterrupt: Boolean
     ): JsonValue {
+        refuseIfDriverAttached(sessionId, if (allowInterrupt) "usb_session_write" else "usb_bulk_write")
         val session = sessionOrThrow(sessionId)
         val timeout = requireTimeout(timeoutMs)
         val bytes = usbHexDecode(dataHex)
@@ -538,6 +641,7 @@ object UsbCoreService {
     // ================================ Streaming ================================
 
     fun sessionStart(sessionId: String, endpointAddress: Int): JsonValue {
+        refuseIfDriverAttached(sessionId, "usb_session_start")
         val session = sessionOrThrow(sessionId)
         val endpoint = findClaimedEndpoint(session, endpointAddress)
         require((endpointAddress and UsbConstants.USB_DIR_IN) != 0) {
@@ -614,6 +718,245 @@ object UsbCoreService {
     fun sessionSnapshots(): List<UsbSessionSnapshot> =
         sessions.values.filter { !it.closed }.map { it.snapshot() }
 
+    // ==================== Typed transfers (protocol clients) ====================
+    // ByteArray-level operations shared by the JSON tools above and the protocol
+    // handlers (MTP/HID) in this package. Same-module visibility only.
+
+    internal fun connectionOf(sessionId: String): UsbDeviceConnection =
+        sessionOrThrow(sessionId).connection
+
+    internal fun deviceNameOf(sessionId: String): String =
+        sessionOrThrow(sessionId).deviceName
+
+    internal fun controlTransferBytes(
+        session: UsbSession,
+        requestType: Int,
+        request: Int,
+        value: Int,
+        index: Int,
+        data: ByteArray?,
+        length: Int,
+        timeoutMs: Int
+    ): ByteArray {
+        val timeout = requireTimeout(timeoutMs)
+        return if (data != null) {
+            val n = session.connection.controlTransfer(
+                requestType, request, value, index, data, data.size, timeout
+            )
+            if (n < 0) {
+                session.lastError = "controlTransfer OUT failed ($n)"
+                throw IllegalArgumentException("control transfer failed ($n)")
+            }
+            session.txTotalBytes += n.toLong()
+            data.copyOf(n)
+        } else {
+            require(length in 0..MAX_CONTROL_BYTES) {
+                "control IN length must be 0..$MAX_CONTROL_BYTES, was $length"
+            }
+            val buffer = ByteArray(length)
+            val n = session.connection.controlTransfer(
+                requestType, request, value, index, buffer, length, timeout
+            )
+            if (n < 0) {
+                session.lastError = "controlTransfer IN failed ($n)"
+                throw IllegalArgumentException("control transfer failed ($n)")
+            }
+            session.rxTotalBytes += n.toLong()
+            buffer.copyOf(n)
+        }
+    }
+
+    internal fun bulkReadBytes(
+        session: UsbSession, endpoint: UsbEndpoint, length: Int, timeoutMs: Int
+    ): ByteArray {
+        val buffer = ByteArray(length)
+        val n = session.connection.bulkTransfer(
+            endpoint, buffer, length, requireTimeout(timeoutMs)
+        )
+        if (n < 0) {
+            session.lastError = "bulkTransfer IN failed ($n)"
+            throw IllegalArgumentException(
+                "bulk read failed ($n) — timeout or device disconnected"
+            )
+        }
+        session.rxTotalBytes += n.toLong()
+        return buffer.copyOf(n)
+    }
+
+    /**
+     * Reads up to [totalLength] bytes in chunks. A 0-byte chunk ends the read
+     * early (short packet); callers that need exactness verify the size.
+     */
+    internal fun bulkReadExactBytes(
+        session: UsbSession, endpoint: UsbEndpoint, totalLength: Int, timeoutMs: Int
+    ): ByteArray {
+        require(totalLength >= 0) { "totalLength must be >= 0" }
+        val out = ByteArrayOutputStream()
+        var remaining = totalLength
+        while (remaining > 0) {
+            val chunk = bulkReadBytes(session, endpoint, minOf(remaining, 65_536), timeoutMs)
+            if (chunk.isEmpty()) break
+            out.write(chunk)
+            remaining -= chunk.size
+        }
+        return out.toByteArray()
+    }
+
+    internal fun bulkWriteBytes(
+        session: UsbSession, endpoint: UsbEndpoint, data: ByteArray, timeoutMs: Int
+    ): Int {
+        val n = session.connection.bulkTransfer(
+            endpoint, data, data.size, requireTimeout(timeoutMs)
+        )
+        if (n < 0) {
+            session.lastError = "bulkTransfer OUT failed ($n)"
+            throw IllegalArgumentException(
+                "bulk write failed ($n) — timeout or device disconnected"
+            )
+        }
+        session.txTotalBytes += n.toLong()
+        return n
+    }
+
+    /** One-shot interrupt-IN packet via a temporary UsbRequest (one outstanding). */
+    internal fun interruptReadOnce(
+        session: UsbSession, endpoint: UsbEndpoint, maxBytes: Int, timeoutMs: Int
+    ): ByteArray {
+        // Phase 2.2: a one-shot UsbRequest shares requestWait() with the
+        // streaming readerLoop — running both loses/completes the wrong
+        // request. Refuse while streaming is active on this session.
+        require(!session.readerRunning) {
+            "session ${session.id} has an active streaming reader (usb_session_start) " +
+                "on endpoint ${session.readerEndpointAddress} — call usb_session_stop " +
+                "before one-shot interrupt reads"
+        }
+        require(maxBytes in 1..MAX_TRANSFER_BYTES) {
+            "maxBytes must be 1..$MAX_TRANSFER_BYTES"
+        }
+        val request = UsbRequest()
+        try {
+            if (!request.initialize(session.connection, endpoint)) {
+                throw IllegalArgumentException("could not initialize interrupt read request")
+            }
+            val chunk = ByteArray(maxBytes)
+            val buffer = ByteBuffer.wrap(chunk)
+            if (!request.queue(buffer, chunk.size)) {
+                throw IllegalArgumentException("interrupt read queue failed")
+            }
+            val completed = session.connection.requestWait(requireTimeout(timeoutMs).toLong())
+            if (completed == null) {
+                session.lastError = "interrupt read timed out"
+                throw IllegalArgumentException(
+                    "interrupt read timed out after ${timeoutMs}ms"
+                )
+            }
+            buffer.rewind()
+            val count = buffer.remaining()
+            val out = ByteArray(count)
+            buffer.get(out)
+            session.rxTotalBytes += count.toLong()
+            return out
+        } finally {
+            runCatching { request.close() }
+        }
+    }
+
+    fun interruptRead(
+        sessionId: String, endpointAddress: Int, maxBytes: Int, timeoutMs: Int
+    ): JsonValue {
+        refuseIfDriverAttached(sessionId, "usb_interrupt_read")
+        val session = sessionOrThrow(sessionId)
+        val endpoint = findClaimedEndpoint(session, endpointAddress)
+        require(endpoint.direction == UsbConstants.USB_DIR_IN) {
+            "endpoint 0x${endpointAddress.toString(16)} is not an IN endpoint"
+        }
+        val data = interruptReadOnce(session, endpoint, maxBytes, timeoutMs)
+        return JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "sessionId" to JsonString(sessionId),
+                "endpoint" to JsonNumber(endpointAddress.toString()),
+                "byteCount" to JsonNumber(data.size.toString()),
+                "dataHex" to JsonString(usbHexEncode(data))
+            )
+        )
+    }
+
+    /** Endpoint kinds present on a session's device (capability discovery). */
+    internal fun endpointInfos(session: UsbSession): List<EndpointInfo> {
+        val out = mutableListOf<EndpointInfo>()
+        for (i in 0 until session.device.interfaceCount) {
+            val iface = session.device.getInterface(i) ?: continue
+            for (e in 0 until iface.endpointCount) {
+                val ep = iface.getEndpoint(e) ?: continue
+                val kind = when (ep.type) {
+                    UsbConstants.USB_ENDPOINT_XFER_BULK ->
+                        if (ep.direction == UsbConstants.USB_DIR_IN) {
+                            EndpointKind.BULK_IN
+                        } else {
+                            EndpointKind.BULK_OUT
+                        }
+                    UsbConstants.USB_ENDPOINT_XFER_INT ->
+                        if (ep.direction == UsbConstants.USB_DIR_IN) {
+                            EndpointKind.INTERRUPT_IN
+                        } else {
+                            EndpointKind.INTERRUPT_OUT
+                        }
+                    else -> continue
+                }
+                out += EndpointInfo(ep.address, kind, ep.maxPacketSize)
+            }
+        }
+        return out
+    }
+
+    internal fun sessionIdForDevice(deviceName: String): String? =
+        sessions.values.firstOrNull { it.deviceName == deviceName && !it.closed }?.id
+
+    fun driverStatus(context: Context, selector: String): JsonValue {
+        val manager = managerOrThrow(context)
+        val device = findDevice(manager, selector)
+        val driver = UsbDrivers.driverFor(
+            UsbIdInfo(
+                vendorId = device.vendorId,
+                productId = device.productId,
+                deviceClass = device.deviceClass,
+                deviceSubclass = device.deviceSubclass,
+                deviceProtocol = device.deviceProtocol,
+                manufacturerName = device.manufacturerName ?: "",
+                productName = device.productName ?: ""
+            )
+        )
+        val liveSession = sessions.values.firstOrNull {
+            it.deviceName == (device.deviceName ?: "") && !it.closed
+        }
+        val capabilities = UsbDriverManager.capabilityBlock(liveSession, driver)
+        return JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "deviceName" to JsonString(device.deviceName ?: ""),
+                "vendorId" to JsonNumber(device.vendorId.toString()),
+                "productId" to JsonNumber(device.productId.toString()),
+                "profile" to profileJson(profileOf(device)),
+                "driver" to (driver?.let { driverJson(it.descriptor) } ?: JsonNull),
+                "availableOperations" to capabilities.entries["availableOperations"]!!,
+                "missingEndpoints" to capabilities.entries["missingEndpoints"]!!,
+                "attachment" to capabilities.entries["attachment"]!!,
+                "permissionGranted" to JsonBool(manager.hasPermission(device))
+            )
+        )
+    }
+
+    private fun driverJson(descriptor: UsbDriverDescriptor): JsonObject =
+        JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "id" to JsonString(descriptor.id),
+                "displayName" to JsonString(descriptor.displayName),
+                "status" to JsonString(descriptor.status.name),
+                "operations" to JsonArray(descriptor.operations.map { JsonString(it) }),
+                "lifecycle" to JsonString(descriptor.lifecycle),
+                "notes" to JsonString(descriptor.notes)
+            )
+        )
+
     /** Closes every session. Called when the hosting foreground service stops. */
     fun closeAllSessions() {
         sessions.values.toList().forEach { runCatching { closeSession(it) } }
@@ -629,24 +972,30 @@ object UsbCoreService {
                 session.lastError = "could not initialize streaming receive request"
                 return
             }
+            // A UsbRequest may have only one transfer outstanding: requestWait
+            // returning null means "still pending", NOT "re-queue". Track the
+            // outstanding buffer and keep waiting on it across poll timeouts.
+            var outstanding: ByteBuffer? = null
             while (session.readerRunning && !session.closed) {
-                val chunk = ByteArray(READ_CHUNK_BYTES)
-                val buffer = ByteBuffer.wrap(chunk)
-                val queued = request.queue(buffer, chunk.size)
-                if (!queued) {
-                    session.lastError = "streaming receive queue failed"
-                    break
+                var current = outstanding
+                if (current == null) {
+                    val chunk = ByteArray(READ_CHUNK_BYTES)
+                    val fresh = ByteBuffer.wrap(chunk)
+                    if (!request.queue(fresh, chunk.size)) {
+                        session.lastError = "streaming receive queue failed"
+                        break
+                    }
+                    current = fresh
+                    outstanding = fresh
                 }
-                // requestWait(timeout) blocks until a queued request completes
-                // (returns it) or the timeout elapses (returns null). This loop
-                // keeps exactly one request outstanding on this connection.
                 val completedRequest = session.connection.requestWait(READ_POLL_MS)
-                if (completedRequest == null) continue
-                buffer.rewind()
-                val count = buffer.remaining()
+                if (completedRequest == null) continue // still outstanding; keep waiting
+                outstanding = null
+                current.rewind()
+                val count = current.remaining()
                 if (count > 0) {
                     val bytes = ByteArray(count)
-                    buffer.get(bytes)
+                    current.get(bytes)
                     session.rxBuffer.append(bytes)
                     session.rxTotalBytes += count.toLong()
                 }
@@ -673,6 +1022,11 @@ object UsbCoreService {
         if (session.closed) return
         session.closed = true
         stopReader(session)
+        runCatching { UsbDriverManager.onSessionClosed(session.id) }
+        runCatching { SerialPortManager.onSessionClosed(session.id) }
+        runCatching { HidManager.onSessionClosed(session.id) }
+        runCatching { MtpClient.onCoreSessionClosed(session.id) }
+        runCatching { FlipperManager.onSessionClosed(session.id) }
         session.claimedInterfaces.values.forEach { iface ->
             runCatching { session.connection.releaseInterface(iface) }
         }
@@ -681,7 +1035,7 @@ object UsbCoreService {
         sessions.remove(session.id)
     }
 
-    private fun sessionOrThrow(sessionId: String): UsbSession {
+    internal fun sessionOrThrow(sessionId: String): UsbSession {
         val session = sessions[sessionId]
             ?: throw IllegalArgumentException(
                 "unknown sessionId: $sessionId (call usb_open first; list with usb_status)"
@@ -700,7 +1054,7 @@ object UsbCoreService {
         return null
     }
 
-    private fun findClaimedEndpoint(session: UsbSession, address: Int): UsbEndpoint {
+    internal fun findClaimedEndpoint(session: UsbSession, address: Int): UsbEndpoint {
         for (iface in session.claimedInterfaces.values) {
             for (index in 0 until iface.endpointCount) {
                 val ep = iface.getEndpoint(index) ?: continue
@@ -948,7 +1302,8 @@ data class UsbSessionSnapshot(
     val txTotalBytes: Long,
     val droppedBytes: Long,
     val createdAtMs: Long,
-    val lastError: String?
+    val lastError: String?,
+    val driverId: String? = null
 ) {
     fun toJson(): JsonObject =
         JsonObject(
@@ -968,7 +1323,8 @@ data class UsbSessionSnapshot(
                 "txTotalBytes" to JsonNumber(txTotalBytes.toString()),
                 "droppedBytes" to JsonNumber(droppedBytes.toString()),
                 "createdAtMs" to JsonNumber(createdAtMs.toString()),
-                "lastError" to (lastError?.let { JsonString(it) } ?: JsonNull)
+                "lastError" to (lastError?.let { JsonString(it) } ?: JsonNull),
+                "driverId" to (driverId?.let { JsonString(it) } ?: JsonNull)
             )
         )
 }
@@ -1010,6 +1366,10 @@ internal class UsbSession(
 
     val createdAtMs: Long = System.currentTimeMillis()
 
+    /** Resolved driver id at open time (see UsbDrivers); null for generic devices. */
+    @Volatile
+    var driverId: String? = null
+
     var readerThread: Thread? = null
 
     fun readerEndpointInterfaceId(): Int? {
@@ -1036,6 +1396,7 @@ internal class UsbSession(
             txTotalBytes = txTotalBytes,
             droppedBytes = rxBuffer.droppedBytes,
             createdAtMs = createdAtMs,
-            lastError = lastError
+            lastError = lastError,
+            driverId = driverId
         )
 }

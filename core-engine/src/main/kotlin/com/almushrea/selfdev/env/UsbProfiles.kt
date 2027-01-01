@@ -3,7 +3,9 @@ package com.almushrea.selfdev.env
 /**
  * USB device identification: a small, extensible registry mapping descriptor
  * facts (VID/PID/classes/names) to a device *profile* — "what kind of thing is
- * this, and how (if at all) can this app talk to it in phase 1".
+ * this, and how (if at all) can this app talk to it. Executable support lives in UsbDrivers:
+ * a profile says what a device probably is, a driver says what this app
+ * can actually do with it.
  *
  * Profiles are identification only: matching a profile never implies a working
  * protocol stack. [UsbProfile.driverStatus] says exactly what support exists.
@@ -26,7 +28,7 @@ data class UsbIdInfo(
 data class UsbProfile(
     val id: String,
     val displayName: String,
-    /** Phase-1 honesty label: what support actually exists for this family today. */
+    /** Honesty label: what support actually exists for this family today. */
     val driverStatus: String,
     val notes: String,
     val match: (UsbIdInfo) -> Boolean
@@ -53,34 +55,45 @@ object UsbDriverRegistry {
             { it.vendorId == 0x1D50 && it.productId == 0x6085 }
         ),
         UsbProfile(
+            "flipper", "Flipper Zero",
+            "identification; transport via CDC serial (serial_* tools) once its CDC port opens — Flipper RPC protocol handler is future work",
+            "Flipper Zero exposes a CDC-ACM serial interface (protobuf RPC over " +
+                "serial). Matched by product/manufacturer name — its USB VID/PID are " +
+                "shared STM32 CDC values, so name matching is the reliable signal.",
+            {
+                it.productName.contains("flipper", ignoreCase = true) ||
+                    it.manufacturerName.contains("flipper", ignoreCase = true)
+            }
+        ),
+        UsbProfile(
             "arduino", "Arduino (native USB)",
-            "identification only — serial protocol handler is a future driver",
+            "driver serial-arduino (CDC-ACM, IMPLEMENTED) — see driver_status",
             "Arduino SA boards with native USB-CDC (VID 2341). Talks CDC-ACM serial " +
                 "once a serial handler exists; raw bulk endpoints are reachable today.",
             { it.vendorId == 0x2341 }
         ),
         UsbProfile(
             "esp32-native-usb", "ESP32 native USB (Espressif)",
-            "identification only — serial/JTAG protocol handlers are future drivers",
+            "driver serial-esp32 (CDC-ACM, IMPLEMENTED) — see driver_status",
             "Espressif VID 303A: ESP32-S2/S3/P4 native USB, CDC/JTAG composites.",
             { it.vendorId == 0x303A }
         ),
         UsbProfile(
             "ftdi-serial", "FTDI USB-serial adapter",
-            "identification only — needs FTDI serial driver (future)",
+            "driver serial-ftdi (IMPLEMENTED via usb-serial-for-android) — see driver_status",
             "FTDI FT232/FT2232-class adapters (VID 0403). Vendor-specific bulk " +
                 "protocol; not CDC, so raw access alone cannot speak serial yet.",
             { it.vendorId == 0x0403 }
         ),
         UsbProfile(
             "cp210x-serial", "Silicon Labs CP210x USB-serial adapter",
-            "identification only — needs CP210x serial driver (future)",
+            "driver serial-cp210x (IMPLEMENTED via usb-serial-for-android) — see driver_status",
             "CP2102/CP2104-class adapters (VID 10C4).",
             { it.vendorId == 0x10C4 }
         ),
         UsbProfile(
             "ch34x-serial", "WCH CH340/CH9102 USB-serial adapter",
-            "identification only — needs CH34x serial driver (future)",
+            "driver serial-ch34x (IMPLEMENTED via usb-serial-for-android) — see driver_status",
             "WCH adapters (VID 1A86), common on ESP8266/ESP32 dev boards.",
             { it.vendorId == 0x1A86 }
         ),
@@ -102,20 +115,20 @@ object UsbDriverRegistry {
         ),
         UsbProfile(
             "cdc-serial", "CDC-ACM serial device",
-            "raw bulk access available; CDC line-coding/serial protocol is a future driver",
+            "driver serial-cdc (IMPLEMENTED) — see driver_status",
             "USB Communications Device Class (class 02): most native-USB serial " +
                 "devices (Arduino/MicroPython/ESP32) present this way.",
             { it.deviceClass == 0x02 }
         ),
         UsbProfile(
             "hid", "USB HID device",
-            "identification only — interrupt transfers via session streaming; HID report protocol is a future driver",
+            "driver hid (IMPLEMENTED: descriptor parse, interrupt + GET/SET_REPORT) — see driver_status",
             "Human Interface Device (class 03): keyboards, mice, gamepads, sensors.",
             { it.deviceClass == 0x03 }
         ),
         UsbProfile(
             "mtp", "Still-image / MTP device",
-            "identification only — PTP/MTP protocol not implemented",
+            "driver mtp (IMPLEMENTED subset: open/list/pull) — see driver_status",
             "Still Image class (06), used by MTP cameras/phones-as-cameras.",
             { it.deviceClass == 0x06 }
         ),

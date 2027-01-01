@@ -43,6 +43,15 @@ class EnvRouter(
                     "External Access, then retry."
             )
         }
+        if (def.dangerous && !isDangerAcknowledged(args)) {
+            audit("env.refused.dangerous", tool)
+            return errorJson(
+                "Tool $tool is flagged dangerous (it mutates state on another " +
+                    "system). Retry with acknowledgeDangerous=true to confirm " +
+                    "this is intended. This is an agent-side acknowledgement, " +
+                    "not a user confirmation prompt."
+            )
+        }
         if (!isCapabilityEnabled(def.capability)) {
             audit("env.refused.capability", "$tool (${def.capability.displayName} capability off)")
             return errorJson(
@@ -60,6 +69,9 @@ class EnvRouter(
             errorJson("tool $tool failed: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
+
+    private fun isDangerAcknowledged(args: Map<String, JsonValue>): Boolean =
+        (args["acknowledgeDangerous"] as? JsonBool)?.value == true
 
     /** One-line human-readable summary of a call, used for the audit log. */
     fun summarize(tool: String, args: Map<String, JsonValue>): String {

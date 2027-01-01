@@ -12,8 +12,14 @@ private storage), so they cannot call the bridge.
 Tools: adb_devices/connect/pair/disconnect/shell/push/pull/install/input,
 usb_devices/inspect/capabilities/request_permission/open/close/claim/release/
 control_transfer/bulk_read/bulk_write/session_start/session_read/session_write/
-session_stop/status, network_scan, port_scan, ping, bluetooth_devices,
-wake_on_lan, ssh_exec, termux_status, termux_run_command. Every capability is behind a
+session_stop/status, driver_status, usb_interrupt_read,
+serial_ports/open/configure/read/write/close, hid_inspect/read/write/get_report/set_report,
+mtp_open/storage/list/pull/close, wifi_backend_status/interfaces, network_scan, port_scan,
+ping, bluetooth_devices, wake_on_lan, ssh_exec, termux_status, termux_run_command,
+termux_job_start/poll/cancel/cleanup, termux_available_tools, mtp_info/push,
+driver_attach/detach, native_stack_status,
+flipper_ping/device_info/protobuf_version/storage_info/list/stat/read.
+Dangerous tools require acknowledgeDangerous=true. Every capability is behind a
 user toggle in AndCode → External Access. Once the user enables a capability
 the agent acts autonomously within it — no per-call confirmation — and every
 call is recorded in the on-device audit log.
@@ -97,7 +103,16 @@ def _handler(tool: str):
     return run
 
 
+DANGEROUS_TOOLS = {
+    "adb_input", "adb_install", "adb_pull", "adb_push", "adb_shell", "driver_attach", "driver_detach", "flipper_storage_read", "hid_set_report", "hid_write", "mtp_close", "mtp_open", "mtp_pull", "mtp_push", "port_scan", "serial_close", "serial_configure", "serial_open", "serial_write", "ssh_exec", "termux_job_cancel", "termux_job_cleanup", "termux_job_start", "termux_run_command", "usb_bulk_read", "usb_bulk_write", "usb_claim_interface", "usb_close", "usb_control_transfer", "usb_interrupt_read", "usb_open", "usb_release_interface", "usb_session_start", "usb_session_stop", "usb_session_write", "wake_on_lan",
+}
+
+
 def _tool(name: str, description: str, properties: dict, required: list | None = None) -> dict:
+    # Dangerous tools (mirrors the core catalog flag) require an explicit
+    # acknowledgeDangerous=true argument; the bridge router enforces it.
+    if name in DANGEROUS_TOOLS:
+        properties = {**properties, "acknowledgeDangerous": {"type": "boolean"}}
     schema: dict = {"type": "object", "properties": properties}
     if required:
         schema["required"] = required
@@ -317,6 +332,223 @@ TOOLS = [
         "Dispatch a shell command into Termux via RUN_COMMAND intent (fire-and-forget; output stays in Termux).",
         {"command": _S, "workingDir": _S},
         ["command"],
+    ),
+    _tool(
+        "driver_status",
+        "Resolved driver for a device (selector = deviceName or VID:PID): profile, driver id/status/operations/lifecycle/notes — IMPLEMENTED vs identification-only vs blocked — plus permission state.",
+        {"selector": _S},
+        ["selector"],
+    ),
+    _tool(
+        "usb_interrupt_read",
+        "One-shot interrupt-IN read on a claimed endpoint (single packet). Returns dataHex + byteCount. Use usb_session_start for streaming.",
+        {"sessionId": _S, "endpoint": _I, "maxBytes": _I, "timeoutMs": _I},
+        ["sessionId", "endpoint"],
+    ),
+    _tool(
+        "serial_ports",
+        "USB serial devices recognized by the bundled usb-serial-for-android drivers (CDC-ACM, FTDI, CP210x, CH34x, Prolific): deviceName, VID/PID, driver label, port count.",
+        {},
+    ),
+    _tool(
+        "serial_open",
+        "Attach a USB serial port to an open core session (usb_open first). Params: baudRate (115200), dataBits (8), stopBits 1/1.5/2, parity none/odd/even/mark/space.",
+        {"sessionId": _S, "baudRate": _I, "dataBits": _I, "stopBits": _S, "parity": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "serial_configure",
+        "Re-apply baudRate/dataBits/stopBits/parity on an open serial port.",
+        {"sessionId": _S, "baudRate": _I, "dataBits": _I, "stopBits": _S, "parity": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "serial_read",
+        "Read up to maxBytes (4096) from an open serial port; timeoutMs (1000). Returns dataHex; 0 bytes = no data yet.",
+        {"sessionId": _S, "maxBytes": _I, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "serial_write",
+        "Write dataHex to an open serial port (blocking, timeoutMs default 5000). Returns bytesWritten.",
+        {"sessionId": _S, "dataHex": _S, "timeoutMs": _I},
+        ["sessionId", "dataHex"],
+    ),
+    _tool(
+        "serial_close",
+        "Close the serial port on a session. The core USB session stays open until usb_close.",
+        {"sessionId": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "hid_inspect",
+        "Fetch + parse the HID report descriptor of an interface (GET_DESCRIPTOR): report ids with input/output/feature byte lengths, usage page. Cached per session.",
+        {"sessionId": _S, "interfaceId": _I},
+        ["sessionId", "interfaceId"],
+    ),
+    _tool(
+        "hid_read",
+        "One-shot interrupt-IN read from a claimed HID interface. Returns dataHex (+ reportId when report ids in use).",
+        {"sessionId": _S, "interfaceId": _I, "timeoutMs": _I},
+        ["sessionId", "interfaceId"],
+    ),
+    _tool(
+        "hid_write",
+        "Write an Output report (dataHex incl. report-id prefix) to an interrupt-OUT endpoint. Length validated against the parsed descriptor.",
+        {"sessionId": _S, "interfaceId": _I, "dataHex": _S, "timeoutMs": _I},
+        ["sessionId", "interfaceId", "dataHex"],
+    ),
+    _tool(
+        "hid_get_report",
+        "GET_REPORT control transfer: reportType 1=input 2=output 3=feature, reportId, length. Returns dataHex.",
+        {"sessionId": _S, "interfaceId": _I, "reportType": _I, "reportId": _I, "length": _I, "timeoutMs": _I},
+        ["sessionId", "interfaceId", "length"],
+    ),
+    _tool(
+        "hid_set_report",
+        "SET_REPORT control transfer (output=2/feature=3) with dataHex on an interface.",
+        {"sessionId": _S, "interfaceId": _I, "reportType": _I, "reportId": _I, "dataHex": _S, "timeoutMs": _I},
+        ["sessionId", "interfaceId", "reportType", "dataHex"],
+    ),
+    _tool(
+        "mtp_open",
+        "Open an MTP session: creates core session (permission required), claims class-06 interface, OpenSession. Returns sessionId for mtp_* tools.",
+        {"selector": _S},
+        ["selector"],
+    ),
+    _tool(
+        "mtp_storage",
+        "List storage ids (GetStorageIDs) of an open MTP session.",
+        {"sessionId": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "mtp_list",
+        "List object handles on an MTP storage (GetObjectHandles). Returns count + handles.",
+        {"sessionId": _S, "storageId": _I},
+        ["sessionId", "storageId"],
+    ),
+    _tool(
+        "mtp_pull",
+        "Download one MTP object by handle to workspace localPath, streamed in chunks (large files never fully in memory). Returns bytesWritten.",
+        {"sessionId": _S, "handle": _I, "localPath": _S},
+        ["sessionId", "handle", "localPath"],
+    ),
+    _tool(
+        "mtp_close",
+        "CloseSession + underlying core USB session.",
+        {"sessionId": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "wifi_backend_status",
+        "External USB Wi-Fi adapter backend status: what stock Android can/cannot do (monitor mode/capture/injection need Root/Shizuku + chipset driver). Honest limits, never faked.",
+        {},
+    ),
+    _tool(
+        "wifi_interfaces",
+        "Wireless-class USB adapters currently enumerated (VID/PID/profile) plus backend status.",
+        {},
+    ),
+    _tool(
+        "termux_job_start",
+        "Run a shell command in Termux as a tracked job; retrieve results with termux_job_poll (needs Termux storage access to the job dir).",
+        {"command": _S, "timeoutMs": _I},
+        ["command"],
+    ),
+    _tool(
+        "termux_job_poll",
+        "Poll a Termux job: state (preparing/running/done/timeout/cancelled), exit code, stdout/stderr (64 KiB tail each).",
+        {"jobId": _S},
+        ["jobId"],
+    ),
+    _tool(
+        "termux_job_cancel",
+        "Best-effort cancel of a Termux job (records intent; kill usually blocked by uid boundary). Poll to confirm state.",
+        {"jobId": _S},
+        ["jobId"],
+    ),
+    _tool(
+        "termux_available_tools",
+        "Probe inside Termux which tools exist (termux-usb, termux-* API, lsusb, rtl_sdr, adb). Presence only; termux-usb still needs its own grant in Termux.",
+        {},
+    ),
+    _tool(
+        "mtp_info",
+        "GetObjectInfo for a handle: filename, format, size, parent. Call before mtp_pull to know the expected size.",
+        {"sessionId": _S, "handle": _I},
+        ["sessionId", "handle"],
+    ),
+    _tool(
+        "mtp_push",
+        "Send a workspace file to MTP storage (streamed). Args: sessionId, storageId, localPath; optional parentHandle, format (int), deviceName.",
+        {"sessionId": _S, "storageId": _I, "localPath": _S, "parentHandle": _I, "format": _I, "deviceName": _S},
+        ["sessionId", "storageId", "localPath"],
+    ),
+    _tool(
+        "termux_job_cleanup",
+        "Delete a finished Termux job directory. Refuses running jobs.",
+        {"jobId": _S},
+        ["jobId"],
+    ),
+    _tool(
+        "driver_attach",
+        "Attach the resolved executable driver to a session (optional driverId; auto-resolved otherwise). One driver per session; conflicts refused.",
+        {"sessionId": _S, "driverId": _S, "interfaceId": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "driver_detach",
+        "Detach the session's driver (closes serial port / MTP session). Core session stays open.",
+        {"sessionId": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "native_stack_status",
+        "Native JNI stack design status (RTL-SDR/HackRF/UVC): pinned library, license, capabilities, blockers. Reporting only.",
+        {},
+    ),
+    _tool(
+        "flipper_ping",
+        "Flipper RPC ping over the open serial port; returns echoed bytes. Requires serial/driver_attach first.",
+        {"sessionId": _S, "dataHex": _S, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "flipper_device_info",
+        "Flipper device-info key/value stream over RPC. Requires serial open.",
+        {"sessionId": _S, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "flipper_protobuf_version",
+        "Flipper RPC protobuf protocol version. Requires serial open.",
+        {"sessionId": _S, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "flipper_storage_info",
+        "Flipper storage total/free for path (default /ext). Requires serial open.",
+        {"sessionId": _S, "path": _S, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "flipper_storage_list",
+        "Streamed Flipper directory listing. Requires serial open.",
+        {"sessionId": _S, "path": _S, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "flipper_storage_stat",
+        "Stat one Flipper path. Requires serial open.",
+        {"sessionId": _S, "path": _S, "timeoutMs": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "flipper_storage_read",
+        "Download a Flipper file over RPC into workspace localPath (streamed). Requires serial open.",
+        {"sessionId": _S, "path": _S, "localPath": _S, "timeoutMs": _I},
+        ["sessionId", "path", "localPath"],
     ),
 ]
 

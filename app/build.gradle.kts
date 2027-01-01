@@ -361,6 +361,14 @@ dependencies {
     // bcpkix carries the JCA cert-builder helpers (org.bouncycastle.cert.jcajce,
     // operator.jcajce) that bcprov alone lacks; used for the ADB certificate.
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
+    // USB serial protocol drivers (CDC-ACM, FTDI, CP210x, CH34x, Prolific):
+    // mik3y/usb-serial-for-android, Apache-2.0, via JitPack (repo already
+    // declared in settings.gradle.kts for libadb). Pinned to v3.10.0: the old
+    // 0.5.x tags no longer exist upstream, and v3.x is the first line whose
+    // SerialInputOutputManager exposes start()/stop(). API verified against
+    // the v3.10.0 sources (open/write/setParameters/getPorts/start/stop).
+    // See feature/usb.
+    implementation("com.github.mik3y:usb-serial-for-android:v3.10.0")
 
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")

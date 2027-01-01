@@ -29,9 +29,11 @@ data class EnvToolDef(
     val name: String,
     val capability: EnvCapability,
     /**
-     * Informational only: marks tools that can change state on other systems
-     * (shell, install, scan, ssh...). They run autonomously like every other
-     * tool once the capability is enabled; the flag exists for docs/audit.
+     * Marks tools that mutate state on external systems (write/erase/transmit/
+     * execute). Enforced by the router: such calls require the agent to pass
+     * acknowledgeDangerous=true explicitly (intent acknowledgement, not a user
+     * confirmation prompt — autonomy within enabled capabilities is preserved),
+     * and are audited as env.call.dangerous.
      */
     val dangerous: Boolean,
     val description: String
@@ -219,6 +221,201 @@ val ENV_TOOLS: List<EnvToolDef> = listOf(
         "termux_run_command", EnvCapability.TERMUX, true,
         "Dispatch a shell command into Termux via its RUN_COMMAND intent " +
             "(fire-and-forget: output stays inside Termux)."
+    ),
+    EnvToolDef(
+        "serial_ports", EnvCapability.USB, false,
+        "List USB serial devices recognized by the bundled usb-serial-for-android " +
+            "drivers (CDC-ACM, FTDI, CP210x, CH34x, Prolific): deviceName, VID/PID, " +
+            "library driver label, port count. Detection only — attach with serial_open " +
+            "on a core session."
+    ),
+    EnvToolDef(
+        "serial_open", EnvCapability.USB, true,
+        "Attach a USB serial port to an open core session (usb_open first, permission " +
+            "granted). Applies parameters: baudRate (115200), dataBits (8), stopBits " +
+            "('1'/'1.5'/'2'), parity (none/odd/even/mark/space). Returns the driver " +
+            "label and applied parameters."
+    ),
+    EnvToolDef(
+        "serial_configure", EnvCapability.USB, true,
+        "Re-apply baudRate/dataBits/stopBits/parity on an already-open serial port."
+    ),
+    EnvToolDef(
+        "serial_read", EnvCapability.USB, false,
+        "Read up to maxBytes (default 4096) from an open serial port with timeoutMs " +
+            "(default 1000). Returns byteCount + dataHex; 0 bytes means timeout/no data."
+    ),
+    EnvToolDef(
+        "serial_write", EnvCapability.USB, true,
+        "Write dataHex to an open serial port, blocking up to timeoutMs (default 5000). " +
+            "Returns bytesWritten."
+    ),
+    EnvToolDef(
+        "serial_close", EnvCapability.USB, true,
+        "Close the library serial port attached to a session. The core USB session " +
+            "stays open until usb_close."
+    ),
+    EnvToolDef(
+        "hid_inspect", EnvCapability.USB, false,
+        "Fetch and parse the HID report descriptor of an interface in a session " +
+            "(GET_DESCRIPTOR via control transfer): report ids with input/output/" +
+            "feature byte lengths and usage page. Results are cached per session."
+    ),
+    EnvToolDef(
+        "hid_read", EnvCapability.USB, false,
+        "One-shot interrupt-IN read from a claimed HID interface endpoint. Returns " +
+            "dataHex + byteCount (and reportId when report ids are in use)."
+    ),
+    EnvToolDef(
+        "hid_write", EnvCapability.USB, true,
+        "Write an Output report (dataHex incl. report-id prefix when applicable) to " +
+            "an interrupt OUT endpoint. Length validated against the parsed descriptor."
+    ),
+    EnvToolDef(
+        "hid_get_report", EnvCapability.USB, false,
+        "GET_REPORT control transfer: reportType 1=input, 2=output, 3=feature; " +
+            "reportId; length bytes. Returns dataHex."
+    ),
+    EnvToolDef(
+        "hid_set_report", EnvCapability.USB, true,
+        "SET_REPORT control transfer: reportType 2=output or 3=feature (input is " +
+            "rejected) with dataHex on an interface."
+    ),
+    EnvToolDef(
+        "usb_interrupt_read", EnvCapability.USB, true,
+        "One-shot interrupt-IN transfer on a claimed endpoint (single packet up to " +
+            "maxBytes, timeoutMs). For single-report protocols; use usb_session_start " +
+            "for streaming."
+    ),
+    EnvToolDef(
+        "mtp_open", EnvCapability.USB, true,
+        "Open an MTP session: creates a core USB session (permission required), claims " +
+            "the class-06 interface, runs OpenSession. Returns sessionId for mtp_* tools."
+    ),
+    EnvToolDef(
+        "mtp_storage", EnvCapability.USB, false,
+        "List storage ids (GetStorageIDs) of an open MTP session."
+    ),
+    EnvToolDef(
+        "mtp_list", EnvCapability.USB, false,
+        "List object handles on an MTP storage (GetObjectHandles, all formats). " +
+            "Returns count + handles."
+    ),
+    EnvToolDef(
+        "mtp_pull", EnvCapability.USB, true,
+        "Download one MTP object by handle to a guest-workspace localPath, streamed " +
+            "in chunks (large files are never held whole in memory). Returns bytes."
+    ),
+    EnvToolDef(
+        "mtp_close", EnvCapability.USB, true,
+        "Close the MTP session (CloseSession) and its underlying core USB session."
+    ),
+    EnvToolDef(
+        "driver_status", EnvCapability.USB, false,
+        "Resolved driver for a device selector (deviceName or VID:PID): profile, " +
+            "driver id/display/status/operations/lifecycle/notes — IMPLEMENTED vs " +
+            "identification-only vs blocked, stated plainly — plus permission state."
+    ),
+    EnvToolDef(
+        "wifi_backend_status", EnvCapability.NETWORK, false,
+        "External USB Wi-Fi adapter backend status: what stock Android can and cannot " +
+            "do (monitor mode/capture/injection need a Root/Shizuku backend with a " +
+            "chipset driver). Reports real limits; never fakes capability."
+    ),
+    EnvToolDef(
+        "wifi_interfaces", EnvCapability.NETWORK, false,
+        "Wireless-class USB adapters currently enumerated (VID/PID/profile) plus the " +
+            "backend status. No interface control exists on stock Android."
+    ),
+    EnvToolDef(
+        "termux_job_start", EnvCapability.TERMUX, true,
+        "Run a shell command inside Termux as a tracked job whose output you retrieve " +
+            "with termux_job_poll (unlike fire-and-forget termux_run_command). Needs " +
+            "Termux storage access to the job directory."
+    ),
+    EnvToolDef(
+        "termux_job_poll", EnvCapability.TERMUX, false,
+        "Poll a Termux job: state (preparing/running/done/timeout/cancelled), exit " +
+            "code, captured stdout/stderr (capped at 64 KiB each)."
+    ),
+    EnvToolDef(
+        "termux_job_cancel", EnvCapability.TERMUX, true,
+        "Cancel a Termux job: writes the marker the wrapper polls (stops the " +
+            "command within ~0.2s) plus a best-effort external kill. Poll to confirm."
+    ),
+    EnvToolDef(
+        "termux_available_tools", EnvCapability.TERMUX, false,
+        "Probe inside Termux which external tools exist (termux-usb, termux-* API " +
+            "commands, lsusb, rtl_sdr, adb) by running a short job and polling it. " +
+            "Presence only — termux-usb still needs its own per-device grant in Termux."
+    ),
+    EnvToolDef(
+        "mtp_info", EnvCapability.USB, false,
+        "GetObjectInfo for one handle: filename, format, compressed size, storage, " +
+            "parent. Use before mtp_pull to know the expected size."
+    ),
+    EnvToolDef(
+        "mtp_push", EnvCapability.USB, true,
+        "Send a workspace file to MTP storage (SendObjectInfo+SendObject, streamed). " +
+            "Args: sessionId, storageId, localPath, optional parentHandle and format " +
+            "(hex, default 0x3000 undefined). Returns the device-assigned handle."
+    ),
+    EnvToolDef(
+        "termux_job_cleanup", EnvCapability.TERMUX, true,
+        "Delete a finished Termux job's directory (output files). Refuses running " +
+            "jobs. Frees the scratch space jobs accumulate in."
+    ),
+    EnvToolDef(
+        "driver_attach", EnvCapability.USB, true,
+        "Attach the resolved executable driver to an open core session " +
+            "(sessionId; optional driverId, otherwise auto-resolved from the " +
+            "device profile). One driver per session — conflicts are refused. " +
+            "Serial/MTP/Flipper/HID attach here; use driver_detach to release."
+    ),
+    EnvToolDef(
+        "driver_detach", EnvCapability.USB, true,
+        "Detach the driver attached to a session (closes serial port / MTP session " +
+            "as applicable). The core USB session itself stays open."
+    ),
+    EnvToolDef(
+        "native_stack_status", EnvCapability.USB, false,
+        "Native (JNI) stack design status for RTL-SDR/HackRF/UVC: pinned library, " +
+            "license, RX/TX capabilities, Kotlin-JNI boundary and concrete " +
+            "blockers. Reporting only — nothing native is loaded by this call."
+    ),
+    EnvToolDef(
+        "flipper_ping", EnvCapability.USB, false,
+        "Flipper RPC system ping over the session's open serial port: sends data " +
+            "(hex, default '2a') and returns the echoed bytes. Requires " +
+            "serial_open/driver_attach first."
+    ),
+    EnvToolDef(
+        "flipper_device_info", EnvCapability.USB, false,
+        "Flipper device-info key/value stream (model, firmware, hardware, ...) " +
+            "over RPC. Requires the serial port open."
+    ),
+    EnvToolDef(
+        "flipper_protobuf_version", EnvCapability.USB, false,
+        "Flipper RPC protobuf protocol version (major.minor). Requires serial open."
+    ),
+    EnvToolDef(
+        "flipper_storage_info", EnvCapability.USB, false,
+        "Flipper storage space for a path (default /ext): total and free bytes. " +
+            "Requires the serial port open."
+    ),
+    EnvToolDef(
+        "flipper_storage_list", EnvCapability.USB, false,
+        "Streamed Flipper directory listing (name, type, size, md5 when present). " +
+            "Requires the serial port open."
+    ),
+    EnvToolDef(
+        "flipper_storage_stat", EnvCapability.USB, false,
+        "Stat one Flipper path (type/name/size/md5). Requires the serial port open."
+    ),
+    EnvToolDef(
+        "flipper_storage_read", EnvCapability.USB, true,
+        "Download a Flipper file over RPC into workspace localPath (streamed). " +
+            "Returns bytes written. Requires the serial port open."
     )
 )
 
