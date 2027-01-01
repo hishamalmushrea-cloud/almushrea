@@ -42,7 +42,6 @@ import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateConverter
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
@@ -91,8 +90,8 @@ private object EnvAdbKeys {
         builder.addExtension(Extension.keyUsage, false, KeyUsage(KeyUsage.digitalSignature))
         builder.addExtension(Extension.basicConstraints, false, BasicConstraints(true))
         val signer = JcaContentSignerBuilder("SHA512withRSA").setProvider("BC").build(privateKey)
-        val cert = JcaX509v3CertificateConverter().setProvider("BC")
-            .getCertificate(builder.build(signer))
+        val cert = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(builder.build(signer).encoded))
         dir.mkdirs()
         keyFile.writeBytes(privateKey.encoded)
         certFile.writeBytes(cert.encoded)
