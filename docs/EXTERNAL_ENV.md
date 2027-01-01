@@ -155,6 +155,8 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
 - `com.github.MuntashirAkon:libadb-android:3.1.1` (JitPack) — in-process ADB
   protocol client (no `adb` binary, no root). Its README warns it has never had
   a security audit; the consent/audit/loopback design above is the mitigation.
+  The ADB keypair certificate is generated with BouncyCastle (`bcprov-jdk15to18`
+  kept; libadb's `bcprov-jdk18on` is excluded module-wide — same classes).
 - `com.hierynomus:sshj:0.39.0` (Maven Central) — SSH client for `ssh_exec`.
 
 ## Verification

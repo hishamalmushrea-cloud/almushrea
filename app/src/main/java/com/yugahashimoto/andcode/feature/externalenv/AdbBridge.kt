@@ -33,27 +33,27 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import sun.security.x509.AlgorithmId
-import sun.security.x509.CertificateAlgorithmId
-import sun.security.x509.CertificateExtensions
-import sun.security.x509.CertificateIssuerName
-import sun.security.x509.CertificateSerialNumber
-import sun.security.x509.CertificateSubjectName
-import sun.security.x509.CertificateValidity
-import sun.security.x509.CertificateVersion
-import sun.security.x509.CertificateX509Key
-import sun.security.x509.KeyIdentifier
-import sun.security.x509.PrivateKeyUsageExtension
-import sun.security.x509.SubjectKeyIdentifierExtension
-import sun.security.x509.X500Name
-import sun.security.x509.X509CertImpl
-import sun.security.x509.X509CertInfo
+import java.math.BigInteger
+import java.security.MessageDigest
+import java.security.Security
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier
+import org.bouncycastle.asn1.x509.BasicConstraints
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.KeyUsage
+import org.bouncycastle.asn1.x509.SubjectKeyIdentifier
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateConverter
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 /**
  * RSA keypair + self-signed certificate for ADB authentication, generated once and
  * persisted in app-private storage so the target device's "Allow USB debugging?"
- * authorization survives across service restarts. (Certificate generation uses the
- * sun-security-android classes, as the libadb-android README prescribes.)
+ * authorization survives across service restarts. The certificate is generated
+ * with BouncyCastle (already on the classpath via sshj/libadb) — sun.security.x509
+ * is absent from android.jar, so the README's sun-based example cannot compile here.
  */
 private object EnvAdbKeys {
 
@@ -76,28 +76,27 @@ private object EnvAdbKeys {
         val keyPair = generator.generateKeyPair()
         val publicKey = keyPair.public
         val privateKey = keyPair.private
-        val algorithmName = "SHA512withRSA"
-        val extensions = CertificateExtensions()
-        extensions.set(
-            "SubjectKeyIdentifier",
-            SubjectKeyIdentifierExtension(KeyIdentifier(publicKey).identifier)
-        )
+        if (Security.getProvider("BC") == null) {
+            Security.addProvider(BouncyCastleProvider())
+        }
         val subject = X500Name("CN=AndCode External Bridge")
         val notBefore = Date()
         // Ten years: ADB certs are long-lived device authorizations.
         val notAfter = Date(System.currentTimeMillis() + 10L * 365 * 24 * 60 * 60 * 1000)
-        extensions.set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
-        val info = X509CertInfo()
-        info.set("version", CertificateVersion(2))
-        info.set("serialNumber", CertificateSerialNumber(1 + (Random().nextInt() and 0x7FFFFFFF)))
-        info.set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(algorithmName)))
-        info.set("subject", CertificateSubjectName(subject))
-        info.set("key", CertificateX509Key(publicKey))
-        info.set("validity", CertificateValidity(notBefore, notAfter))
-        info.set("issuer", CertificateIssuerName(subject))
-        info.set("extensions", extensions)
-        val cert = X509CertImpl(info)
-        cert.sign(privateKey, algorithmName)
+        val serial = BigInteger.valueOf(1 + (Random().nextInt() and 0x7FFFFFFF))
+        val spki = SubjectPublicKeyInfo.getInstance(publicKey.encoded)
+        val keyIdentifier = MessageDigest.getInstance("SHA-1").digest(spki.subjectPublicKey.bytes)
+        val ski = SubjectKeyIdentifier(keyIdentifier)
+        val builder = JcaX509v3CertificateBuilder(
+            subject, serial, notBefore, notAfter, subject, publicKey
+        )
+        builder.addExtension(Extension.subjectKeyIdentifier, false, ski)
+        builder.addExtension(Extension.authorityKeyIdentifier, false, AuthorityKeyIdentifier(ski))
+        builder.addExtension(Extension.keyUsage, false, KeyUsage(KeyUsage.digitalSignature))
+        builder.addExtension(Extension.basicConstraints, false, BasicConstraints(true))
+        val signer = JcaContentSignerBuilder("SHA512withRSA").setProvider("BC").build(privateKey)
+        val cert = JcaX509v3CertificateConverter().setProvider("BC")
+            .getCertificate(builder.build(signer))
         dir.mkdirs()
         keyFile.writeBytes(privateKey.encoded)
         certFile.writeBytes(cert.encoded)
