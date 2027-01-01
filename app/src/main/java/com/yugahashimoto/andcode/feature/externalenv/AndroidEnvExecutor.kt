@@ -64,10 +64,12 @@ import java.util.concurrent.TimeUnit
  *   decision are always returned.
  * - Plain termux_run_command is fire-and-forget; termux_job_* tools return
  *   results via files in the job directory (Termux needs storage access).
+ *
+ * This class is the single dispatch facade for all 70 external-env tools;
+ * splitting by tool group already happened (the dispatch* functions), so the
+ * remaining size is the catalog itself, not tangled logic. LargeClass is
+ * therefore acknowledged here instead of a baseline entry.
  */
-// Single dispatch facade for all 70 external-env tools; splitting by tool group
-// already happened (dispatch* functions), so the remaining size is the catalog
-// itself, not tangled logic. Acknowledged here instead of a baseline entry.
 @Suppress("LargeClass")
 class AndroidEnvExecutor(context: Context) : EnvExecutor {
     private val appContext = context.applicationContext
