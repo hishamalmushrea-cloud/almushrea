@@ -257,7 +257,8 @@ object ClaudeCodeInstaller {
             File(rootfs, DNS_PRELOAD.removePrefix("/")).apply {
                 if (isFile) return@runCatching
                 parentFile?.mkdirs()
-                val dnsPreloadScript = """
+                val dnsPreloadScript =
+                    """
                     try { require("dns").setServers(["1.1.1.1", "8.8.8.8"]); } catch (e) {}
                     """.trimIndent()
                 writeText(dnsPreloadScript + "\n")
