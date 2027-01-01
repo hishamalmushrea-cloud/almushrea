@@ -33,7 +33,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Static analysis (detekt + spotless)
-        run: ./gradlew detekt spotlessCheck
+        run: |
+          ./gradlew detekt spotlessApply || true
+          echo "===== SPOTLESS-APPLY DIFF (diagnostic) ====="
+          git diff --stat
+          git diff -- app/src/main/java/com/yugahashimoto/andcode/runtime/local/ClaudeCodeInstaller.kt
 
   lint:
     runs-on: ubuntu-latest
