@@ -337,7 +337,12 @@ dependencies {
     // External Environment bridge (in-app agent reaching devices/LAN):
     // libadb-android = ADB protocol client without an adb binary;
     // sshj = SSH client for ssh_exec. See feature/externalenv.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    // libadb pulls bcprov-jdk18on while sshj pulls bcprov-jdk15to18: same
+    // org.bouncycastle classes, duplicate-class build failure. Keep sshj's
+    // newer jdk15to18 (1.81); libadb only uses stable BC provider APIs.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
+        exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
+    }
     implementation("com.hierynomus:sshj:0.39.0")
 
     // Core Android

@@ -33,7 +33,7 @@ import java.util.concurrent.Executors
  * audit) is enforced by the router; this class is transport only.
  *
  * Endpoints: GET /health, POST /mcp (JSON-RPC: initialize, ping, tools/list,
- * tools/call, notifications/* ignored). No external network exposure: the
+ * tools/call; notification methods are ignored). No external exposure: the
  * socket never binds a non-loopback address.
  */
 class EnvHttpServer(
