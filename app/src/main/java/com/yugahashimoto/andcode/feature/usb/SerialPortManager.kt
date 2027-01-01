@@ -286,15 +286,11 @@ object SerialPortManager {
         runCatching { attached.port.close() }
     }
 
-    }
-
     private fun attachedOrThrow(sessionId: String): AttachedPort =
         ports[sessionId]
             ?: throw IllegalArgumentException(
                 "no serial port open on session $sessionId — serial_open first"
             )
-
-
 
 }
 
@@ -305,6 +301,7 @@ private fun drainBlocking(buffer: UsbRxBuffer, maxBytes: Int, timeoutMs: Int): B
         if (System.currentTimeMillis() >= deadline) return ByteArray(0)
         Thread.sleep(10)
     }
+}
 
 private fun stopBitsConstant(stopBits: String): Int = when (stopBits) {
     "1" -> UsbSerialPort.STOPBITS_1

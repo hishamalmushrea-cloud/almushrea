@@ -369,7 +369,7 @@ private fun UsbSessionCard(
         }
     }
 }
-}
+
 /** Shared external-environment audit log card. */
 @Composable
 private fun UsbAuditSection(auditLines: List<String>) {

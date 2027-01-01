@@ -589,7 +589,6 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
         }
     }
 
-
     private fun termuxStatus(): JsonValue {
         fun versionOf(pkg: String): String? = runCatching {
             appContext.packageManager.getPackageInfo(pkg, 0).versionName
