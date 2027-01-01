@@ -89,9 +89,98 @@ val ENV_TOOLS: List<EnvToolDef> = listOf(
     ),
     EnvToolDef(
         "usb_devices", EnvCapability.USB, false,
-        "Enumerate USB devices visible to the host via UsbManager (OTG): device name, " +
-            "vendor/product ids, classes, permission state. Enumeration/metadata only — " +
-            "arbitrary USB device control needs per-device grants and protocol drivers."
+        "Enumerate USB devices with descriptor-level detail: VID/PID, manufacturer/product " +
+            "names, serial number when the system permits, device class/subclass/protocol, " +
+            "permission state, interface/endpoint counts and the matched driver profile. " +
+            "See usb_inspect for full interface/endpoint detail."
+    ),
+    EnvToolDef(
+        "usb_inspect", EnvCapability.USB, false,
+        "Full descriptor view of one USB device (selector: deviceName or VID:PID): every " +
+            "interface with its endpoints (address, direction, transfer type, max packet " +
+            "size, interval), raw descriptor bytes, serial number when permitted, and the " +
+            "matched profile. Opens no connection."
+    ),
+    EnvToolDef(
+        "usb_capabilities", EnvCapability.USB, false,
+        "What can be done with a USB device: matched driver profile + support status, " +
+            "endpoint inventory grouped by transfer type/direction, permission state, and " +
+            "the operations this app can actually perform on it in this build."
+    ),
+    EnvToolDef(
+        "usb_request_permission", EnvCapability.USB, false,
+        "Ask the user (Android system dialog) to grant this app access to a USB device " +
+            "by selector (deviceName or VID:PID). Blocks until the user answers or " +
+            "timeoutMs elapses (default 120000). Required before usb_open. Returns " +
+            "granted=true/false; a timeout also returns false (the dialog may still be " +
+            "answered later — retry usb_open to check)."
+    ),
+    EnvToolDef(
+        "usb_open", EnvCapability.USB, true,
+        "Open a USB connection to a device (permission must already be granted via " +
+            "usb_request_permission) and create a session. Returns sessionId, claimed " +
+            "interfaces (none yet) and device identity. Re-opening an already-open " +
+            "device returns its live session."
+    ),
+    EnvToolDef(
+        "usb_close", EnvCapability.USB, true,
+        "Close a USB session: stop its reader, release all claimed interfaces, close " +
+            "the connection and free the device. Other sessions are unaffected."
+    ),
+    EnvToolDef(
+        "usb_claim_interface", EnvCapability.USB, true,
+        "Claim an interface (by interface id) inside a session. Required before " +
+            "bulk/interrupt transfers on that interface's endpoints. force=true " +
+            "detaches a kernel driver first (only when safe)."
+    ),
+    EnvToolDef(
+        "usb_release_interface", EnvCapability.USB, true,
+        "Release a previously claimed interface in a session."
+    ),
+    EnvToolDef(
+        "usb_control_transfer", EnvCapability.USB, true,
+        "Control transfer on endpoint 0 of a session (no claim needed): requestType, " +
+            "request, value, index, plus dataHex for OUT transfers or length for IN. " +
+            "Returns transferred count and, for IN, the data as hex."
+    ),
+    EnvToolDef(
+        "usb_bulk_read", EnvCapability.USB, true,
+        "Synchronous bulk read: up to length bytes from a bulk IN endpoint in a " +
+            "claimed interface. Returns bytesRead + dataHex. For streaming use " +
+            "usb_session_start + usb_session_read."
+    ),
+    EnvToolDef(
+        "usb_bulk_write", EnvCapability.USB, true,
+        "Synchronous bulk write: bytes from dataHex to a bulk OUT endpoint in a " +
+            "claimed interface. Returns bytesWritten."
+    ),
+    EnvToolDef(
+        "usb_session_start", EnvCapability.USB, true,
+        "Start continuous receiving on an IN endpoint (bulk or interrupt) into the " +
+            "session buffer on a background thread. The MCP call returns immediately; " +
+            "drain data with usb_session_read. One reader per session."
+    ),
+    EnvToolDef(
+        "usb_session_read", EnvCapability.USB, false,
+        "Drain up to maxBytes (default all) from the session receive buffer as hex. " +
+            "Returns bytes (hex), byteCount, bufferedRemaining and droppedBytes " +
+            "(bytes evicted at the 1 MiB buffer cap)."
+    ),
+    EnvToolDef(
+        "usb_session_write", EnvCapability.USB, true,
+        "Write dataHex to an OUT endpoint (bulk or interrupt) within a session. " +
+            "Returns bytesWritten."
+    ),
+    EnvToolDef(
+        "usb_session_stop", EnvCapability.USB, true,
+        "Stop the session's background reader thread. The session and connection " +
+            "stay open; buffered data remains readable."
+    ),
+    EnvToolDef(
+        "usb_status", EnvCapability.USB, false,
+        "USB subsystem status: how many devices are currently enumerated and every " +
+            "open session (device, claimed interfaces, reader state, rx/tx counters, " +
+            "buffered bytes, last error)."
     ),
     EnvToolDef(
         "network_scan", EnvCapability.NETWORK, false,

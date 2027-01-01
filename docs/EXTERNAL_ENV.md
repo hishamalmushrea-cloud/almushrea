@@ -23,7 +23,7 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
                           token file:      master switch            ├─ AdbBridge (libadb-android)
                           /workspace/      capability switches       ├─ NetworkTools (sockets, WoL, BT)
                           .and-code/       AuditLog (hash-chained)   ├─ sshj (ssh_exec)
-                          external-env.    AuditLog (hash-chained)   ├─ UsbManager (enumeration)
+                          external-env.    AuditLog (hash-chained)   ├─ UsbCoreService (sessions/raw)
                           json (per-run)                             └─ Termux RUN_COMMAND intent
 ```
 
@@ -35,7 +35,10 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
 | Foreground service | `app/.../feature/externalenv/ExternalEnvService.kt` |
 | ADB client (connect/pair/shell/sync/install/input) | `app/.../feature/externalenv/AdbBridge.kt` |
 | LAN scan / port scan / ping / WoL / bonded Bluetooth | `app/.../feature/externalenv/NetworkTools.kt` |
-| Tool execution (USB list, SSH, Termux, ADB dispatch) | `app/.../feature/externalenv/AndroidEnvExecutor.kt` |
+| Tool execution (USB dispatch to the core service, SSH, Termux, ADB) | `app/.../feature/externalenv/AndroidEnvExecutor.kt` |
+| USB core: discovery, permissions, sessions, raw transfers | `app/.../feature/usb/UsbCoreService.kt` |
+| Device profiles (pure) + RX buffer/hex helpers (pure) | `core-engine/.../env/UsbProfiles.kt`, `UsbBuffers.kt` |
+| USB Hub UI (same core service) | `app/.../feature/usb/UsbHubScreen.kt` |
 | Settings UI (toggles + audit viewer) | `app/.../feature/externalenv/ExternalEnvView.kt` |
 | Guest MCP proxy (stdlib Python) | `app/src/main/assets/scripts/andcode-externalenv-mcp.py` |
 
@@ -80,7 +83,22 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
 | `adb_pull` | ADB | Device path → guest-workspace file. |
 | `adb_install` | ADB | Push APK to `/data/local/tmp` + `pm install -r`. |
 | `adb_input` | ADB | `tap` / `swipe` / `text` / `keyevent` input injection. |
-| `usb_devices` | USB | UsbManager enumeration: names, VID/PID, classes, permission state. |
+| `usb_devices` | USB | Enriched enumeration: VID/PID, names, serial (when permitted), classes, permission, profile, interface/endpoint counts. |
+| `usb_inspect` | USB | Full interfaces/endpoints/descriptors for one device (no connection opened). |
+| `usb_capabilities` | USB | Matched profile, endpoint inventory, supportedNow + limitations. |
+| `usb_request_permission` | USB | Android system dialog; waits up to timeoutMs (default 120 s) for the user's answer. |
+| `usb_open` | USB | Open connection → sessionId (permission required first). |
+| `usb_close` | USB | Stop reader, release interfaces, close connection. |
+| `usb_claim_interface` | USB | Claim an interface by id in a session. |
+| `usb_release_interface` | USB | Release a claimed interface. |
+| `usb_control_transfer` | USB | ep0 control IN/OUT with exact transferred counts + IN dataHex. |
+| `usb_bulk_read` | USB | Synchronous bulk IN read → dataHex. |
+| `usb_bulk_write` | USB | Synchronous bulk OUT write from dataHex. |
+| `usb_session_start` | USB | Background streaming receive (bulk/interrupt IN via UsbRequest) into the session buffer. |
+| `usb_session_read` | USB | Drain buffered RX as hex (+ droppedBytes at the 1 MiB cap). |
+| `usb_session_write` | USB | Write dataHex to bulk/interrupt OUT endpoint. |
+| `usb_session_stop` | USB | Stop the reader; session stays open. |
+| `usb_status` | USB | Device count + all sessions (claimed, reader, counters, last error). |
 | `network_scan` | Network | ARP table + TCP probes (22/53/80/443/5555/8080/8443) over the local /24. |
 | `port_scan` | Network | Common ports by default; explicit list/range capped at 256 ports. |
 | `ping` | Network | Reachability + latency (`isReachable`, TCP-style). |
@@ -103,7 +121,10 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
    - “Run `getprop ro.build.version.incremental` on that phone” →
      `adb_shell` runs immediately (no prompt) → output returns to the agent.
    - “Scan my network” → `network_scan` lists live hosts with open ports + MACs.
-   - “What USB devices are plugged in?” → `usb_devices`.
+   - “What USB devices are plugged in?” → `usb_devices`, then `usb_inspect` for
+     descriptor detail. To actually talk to one: `usb_request_permission`
+     (you tap Allow in the Android dialog) → `usb_open` → `usb_claim_interface`
+     → `usb_bulk_read`/`usb_session_start`+`usb_session_read` → `usb_close`.
 5. There are no per-call prompts — the agent acts as soon as a capability is
    enabled. Keep an eye on the audit log (live, below) if you want visibility,
    and flip a capability off to cut it off instantly.
@@ -128,11 +149,22 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
   another device’s adbd-over-USB) is not wired; Wireless Debugging / Wi-Fi
   adbd (port 5555) is the path. The libadb keypair is generated once and stored
   in app-private storage, so a target’s authorization persists across restarts.
-- **USB is enumeration only.** `usb_devices` reports metadata via UsbManager.
-  Arbitrary device control (serial/Arduino/ESP32 protocols) needs per-device
-  permission grants plus protocol libraries this app does not ship; the agent
-  can add such code as a dynamic feature only within the Self-Dev DSL limits —
-  real USB drivers require an APK build (see SELFDEV_INTEGRATION.md).
+- **USB subsystem: discovery + raw sessions, no device protocols yet.** One
+  core service (`feature/usb/UsbCoreService.kt`) backs both MCP paths:
+  descriptor-level discovery/inspect without permission, per-device permission
+  requests (Android dialog — the platform requires the user's grant; no
+  bypass), connection sessions with claim/release, exact control/bulk
+  transfers, and background streaming receive (bulk/interrupt IN via
+  `UsbRequest`). Device families are identified by the pure-JVM
+  `UsbDriverRegistry` (RTL-SDR, HackRF, Arduino, ESP32, FTDI/CP210x/CH34x,
+  CDC-serial, HID, ADB/fastboot gadget functions, UVC, storage, ...) —
+  identification only: serial/SDR/HID/MTP/UVC protocol handlers are future
+  drivers. Hard limits: isochronous transfers are not exposed by Android's
+  public USB API (reported by `usb_capabilities`, never faked); sessions do
+  not auto-reopen after a physical disconnect — re-run `usb_open` (the system
+  permission normally persists); interrupt OUT writes are kernel-dependent
+  (streaming is the reliable interrupt path). The USB Hub screen
+  (drawer → USB Hub) mirrors the same core state for the user.
 - **SSH host keys are unverified by default** (the actual SHA256 fingerprint is
   returned with every result). Pass `expectedFingerprint` to pin. TOFU would
   need persistent storage + UI; not in v1.
@@ -171,5 +203,8 @@ OpenCode ──MCP stdio──► andcode-externalenv-mcp.py
 - Manual on-device checklist: enable bridge → `adb_devices` (empty ok) →
   pair/connect second phone → run `adb_shell id` (no prompt, output returns) →
   turn the ADB capability off and confirm the next call is refused →
-  `network_scan` shows LAN hosts → audit log shows all
+  `network_scan` shows LAN hosts → plug a USB device → `usb_devices` lists it →
+  `usb_request_permission` (tap Allow) → `usb_open` → claim a bulk interface →
+  one `usb_bulk_read` or `usb_session_start`+`usb_session_read` round-trip
+  (device-dependent) → `usb_close` → audit log shows all
   of the above → master off → guest calls fail fast with “not reachable”.

@@ -16,6 +16,7 @@ import com.almushrea.selfdev.json.JsonString
 import com.almushrea.selfdev.json.JsonValue
 import com.almushrea.selfdev.json.str
 import com.almushrea.selfdev.workspace.DevWorkspace
+import com.yugahashimoto.andcode.feature.usb.UsbCoreService
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -86,7 +87,58 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
                 guestFile(envRequired(args, "localPath"))
             )
             "adb_input" -> adbBridge.input(envRequired(args, "endpoint"), buildInputCommand(args))
-            "usb_devices" -> usbDevices()
+            "usb_devices" -> UsbCoreService.discover(appContext)
+            "usb_inspect" -> UsbCoreService.inspect(appContext, envRequired(args, "selector"))
+            "usb_capabilities" -> UsbCoreService.capabilities(appContext, envRequired(args, "selector"))
+            "usb_request_permission" -> UsbCoreService.requestPermission(
+                appContext, envRequired(args, "selector"), envInt(args, "timeoutMs", 120000).toLong()
+            )
+            "usb_open" -> UsbCoreService.open(appContext, envRequired(args, "selector"))
+            "usb_close" -> UsbCoreService.close(envRequired(args, "sessionId"))
+            "usb_claim_interface" -> UsbCoreService.claimInterface(
+                envRequired(args, "sessionId"),
+                envIntRequired(args, "interfaceId"),
+                (args["force"] as? JsonBool)?.value ?: false
+            )
+            "usb_release_interface" -> UsbCoreService.releaseInterface(
+                envRequired(args, "sessionId"), envIntRequired(args, "interfaceId")
+            )
+            "usb_control_transfer" -> UsbCoreService.controlTransfer(
+                envRequired(args, "sessionId"),
+                envIntRequired(args, "requestType"),
+                envIntRequired(args, "request"),
+                envInt(args, "value", 0),
+                envInt(args, "index", 0),
+                args.str("dataHex"),
+                envInt(args, "length", 0),
+                envInt(args, "timeoutMs", 5000)
+            )
+            "usb_bulk_read" -> UsbCoreService.bulkRead(
+                envRequired(args, "sessionId"),
+                envIntRequired(args, "endpoint"),
+                envIntRequired(args, "length"),
+                envInt(args, "timeoutMs", 5000)
+            )
+            "usb_bulk_write" -> UsbCoreService.bulkWrite(
+                envRequired(args, "sessionId"),
+                envIntRequired(args, "endpoint"),
+                envRequired(args, "dataHex"),
+                envInt(args, "timeoutMs", 5000)
+            )
+            "usb_session_start" -> UsbCoreService.sessionStart(
+                envRequired(args, "sessionId"), envIntRequired(args, "endpoint")
+            )
+            "usb_session_read" -> UsbCoreService.sessionRead(
+                envRequired(args, "sessionId"), envInt(args, "maxBytes", Int.MAX_VALUE)
+            )
+            "usb_session_write" -> UsbCoreService.sessionWrite(
+                envRequired(args, "sessionId"),
+                envIntRequired(args, "endpoint"),
+                envRequired(args, "dataHex"),
+                envInt(args, "timeoutMs", 5000)
+            )
+            "usb_session_stop" -> UsbCoreService.sessionStop(envRequired(args, "sessionId"))
+            "usb_status" -> UsbCoreService.status(appContext)
             "network_scan" -> networkTools.scan()
             "port_scan" -> networkTools.portScan(
                 envRequired(args, "host"),
@@ -104,6 +156,10 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
 
     private fun envInt(args: Map<String, JsonValue>, key: String, default: Int): Int =
         (args[key] as? JsonNumber)?.toLongOrNull()?.toInt() ?: default
+
+    private fun envIntRequired(args: Map<String, JsonValue>, key: String): Int =
+        (args[key] as? JsonNumber)?.toLongOrNull()?.toInt()
+            ?: throw IllegalArgumentException("$key is required")
 
     private fun guestFile(guestPath: String): File =
         try {
@@ -129,27 +185,6 @@ class AndroidEnvExecutor(context: Context) : EnvExecutor {
             "keyevent" -> "input keyevent ${intArg("keycode")}"
             else -> throw IllegalArgumentException("unknown input type: $type (endpoint=$endpoint)")
         }
-    }
-
-    private fun usbDevices(): JsonValue {
-        val manager = appContext.getSystemService(UsbManager::class.java)
-            ?: return JsonString("error: USB service unavailable")
-        val devices = manager.deviceList.values.map { device ->
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "deviceName" to JsonString(device.deviceName ?: ""),
-                    "vendorId" to JsonNumber(device.vendorId.toString()),
-                    "productId" to JsonNumber(device.productId.toString()),
-                    "deviceClass" to JsonNumber(device.deviceClass.toString()),
-                    "deviceSubclass" to JsonNumber(device.deviceSubclass.toString()),
-                    "deviceProtocol" to JsonNumber(device.deviceProtocol.toString()),
-                    "manufacturerName" to JsonString(device.manufacturerName ?: ""),
-                    "productName" to JsonString(device.productName ?: ""),
-                    "hasPermission" to JsonBool(manager.hasPermission(device))
-                )
-            )
-        }
-        return JsonArray(devices)
     }
 
     private fun sshExec(args: Map<String, JsonValue>): JsonValue {

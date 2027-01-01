@@ -20,6 +20,7 @@ import com.almushrea.selfdev.json.MiniJson
 import com.almushrea.selfdev.security.AuditLog
 import com.yugahashimoto.andcode.R
 import com.yugahashimoto.andcode.data.connection.SecureSettingsRepository
+import com.yugahashimoto.andcode.feature.usb.UsbCoreService
 import java.io.File
 import java.util.UUID
 
@@ -79,6 +80,9 @@ class ExternalEnvService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        // USB sessions belong to the bridge's lifetime: stop readers and close
+        // connections so devices are never left claimed by a dead service.
+        runCatching { UsbCoreService.closeAllSessions() }
         server?.stop()
         server = null
         tokenFile?.let { runCatching { it.delete() } }

@@ -2,7 +2,6 @@ package com.yugahashimoto.andcode.feature.selfdev
 
 import android.content.Context
 import android.content.Intent
-import android.hardware.usb.UsbManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
@@ -15,6 +14,7 @@ import com.almushrea.selfdev.json.JsonString
 import com.almushrea.selfdev.json.JsonValue
 import com.almushrea.selfdev.runtime.HostPrimitives
 import com.almushrea.selfdev.workspace.DevWorkspace
+import com.yugahashimoto.andcode.feature.usb.UsbCoreService
 
 /**
  * Android implementation of the dynamic-feature host primitives. Confined-workspace
@@ -80,26 +80,9 @@ class AndroidHostPrimitives(
         return JsonObject(fields)
     }
 
-    override fun usbList(): JsonValue {
-        val manager = context.getSystemService(UsbManager::class.java)
-            ?: return JsonString("error: USB service unavailable")
-        val devices = manager.deviceList.values.map { device ->
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "deviceName" to JsonString(device.deviceName ?: ""),
-                    "vendorId" to JsonNumber(device.vendorId.toString()),
-                    "productId" to JsonNumber(device.productId.toString()),
-                    "deviceClass" to JsonNumber(device.deviceClass.toString()),
-                    "deviceSubclass" to JsonNumber(device.deviceSubclass.toString()),
-                    "deviceProtocol" to JsonNumber(device.deviceProtocol.toString()),
-                    "manufacturerName" to JsonString(device.manufacturerName ?: ""),
-                    "productName" to JsonString(device.productName ?: ""),
-                    "hasPermission" to JsonBool(manager.hasPermission(device))
-                )
-            )
-        }
-        return JsonArray(devices)
-    }
+    // Delegates to the central USB subsystem (feature/usb) — the same enriched
+    // discovery the ExternalEnv MCP path serves; enumeration logic lives once.
+    override fun usbList(): JsonValue = UsbCoreService.discover(context)
 
     override fun openApp(packageName: String): JsonValue {
         val pkg = packageName.trim()

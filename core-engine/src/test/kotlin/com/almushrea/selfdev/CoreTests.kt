@@ -8,6 +8,11 @@ import com.almushrea.selfdev.env.EnvCapability
 import com.almushrea.selfdev.env.EnvExecutor
 import com.almushrea.selfdev.env.EnvRouter
 import com.almushrea.selfdev.env.envToolByName
+import com.almushrea.selfdev.env.UsbDriverRegistry
+import com.almushrea.selfdev.env.UsbIdInfo
+import com.almushrea.selfdev.env.UsbRxBuffer
+import com.almushrea.selfdev.env.usbHexDecode
+import com.almushrea.selfdev.env.usbHexEncode
 import com.almushrea.selfdev.json.JsonValue
 import com.almushrea.selfdev.json.obj
 import com.almushrea.selfdev.json.str
@@ -708,6 +713,103 @@ fun main() {
         check("env-dangerous-set", setOf("adb_shell", "adb_install", "port_scan", "ssh_exec").all { n ->
             envToolByName(n)?.dangerous == true
         })
+    }
+
+    // --------------------------------------------- USB profiles, buffers, gating
+    section("USB: driver profiles, hex/buffers, capability gating")
+    run {
+        fun profileId(vid: Int, pid: Int, cls: Int, sub: Int, proto: Int): String =
+            UsbDriverRegistry.match(UsbIdInfo(vid, pid, cls, sub, proto)).id
+        check("usb-profile-rtl-sdr", profileId(0x0BDA, 0x2832, 0xFF, 0, 0) == "rtl-sdr")
+        check("usb-profile-hackrf", profileId(0x1D50, 0x6085, 0xFF, 0, 0) == "hackrf")
+        check("usb-profile-arduino", profileId(0x2341, 0x0043, 0xEF, 2, 1) == "arduino")
+        check("usb-profile-esp32", profileId(0x303A, 0x1001, 0xEF, 2, 1) == "esp32-native-usb")
+        check("usb-profile-ftdi", profileId(0x0403, 0x6001, 0x00, 0, 0) == "ftdi-serial")
+        check("usb-profile-cp210x", profileId(0x10C4, 0xEA60, 0x00, 0, 0) == "cp210x-serial")
+        check("usb-profile-ch340", profileId(0x1A86, 0x7523, 0x00, 0, 0) == "ch34x-serial")
+        check("usb-profile-adb", profileId(0x18D1, 0x4EE7, 0xFF, 0x42, 0x01) == "adb-over-usb")
+        check("usb-profile-fastboot", profileId(0x18D1, 0x0FFF, 0xFF, 0x42, 0x03) == "fastboot")
+        check("usb-profile-vid-wins", profileId(0x2341, 0x8036, 0xEF, 2, 1) == "arduino")
+        check("usb-profile-cdc-class", profileId(0x9999, 0x0001, 0x02, 0, 0) == "cdc-serial")
+        check("usb-profile-hid", profileId(0x9999, 0x0001, 0x03, 1, 2) == "hid")
+        check("usb-profile-storage", profileId(0x9999, 0x0001, 0x08, 6, 0x50) == "mass-storage")
+        check("usb-profile-uvc", profileId(0x9999, 0x0001, 0x0E, 1, 0) == "uvc-camera")
+        check("usb-profile-vendor", profileId(0x9999, 0x0001, 0xFF, 0x42, 0x99) == "vendor-specific")
+        check("usb-profile-generic", profileId(0x9999, 0x0001, 0x07, 0, 0) == "generic")
+        check(
+            "usb-profile-ids-unique",
+            UsbDriverRegistry.profiles.map { it.id }.distinct().size ==
+                UsbDriverRegistry.profiles.size
+        )
+        check(
+            "usb-hex-roundtrip",
+            usbHexEncode(byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0, 0xFF.toByte())) == "dead00ff"
+        )
+        check(
+            "usb-hex-decode",
+            usbHexDecode("DE:ad 00ff").contentEquals(
+                byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0, 0xFF.toByte())
+            )
+        )
+        check("usb-hex-invalid-throws", runCatching { usbHexDecode("zz") }.isFailure)
+        check("usb-hex-odd-throws", runCatching { usbHexDecode("abc") }.isFailure)
+        val rx = UsbRxBuffer(8)
+        rx.append(byteArrayOf(1, 2, 3))
+        rx.append(byteArrayOf(4, 5, 6, 7, 8, 9, 10))
+        check(
+            "usb-rx-cap-evicts-oldest",
+            rx.size() == 8 && rx.droppedBytes == 2L,
+            "size=${rx.size()} dropped=${rx.droppedBytes}"
+        )
+        val drained = rx.drain(3)
+        check(
+            "usb-rx-drain",
+            drained.contentEquals(byteArrayOf(3, 4, 5)) && rx.size() == 5,
+            "${drained.toList()} size=${rx.size()}"
+        )
+        rx.clear()
+        check("usb-rx-clear", rx.size() == 0)
+
+        val usbToolNames = ENV_TOOLS.map { it.name }.filter { it.startsWith("usb_") }.toSet()
+        check(
+            "usb-tools-catalog",
+            usbToolNames == setOf(
+                "usb_devices", "usb_inspect", "usb_capabilities", "usb_request_permission",
+                "usb_open", "usb_close", "usb_claim_interface", "usb_release_interface",
+                "usb_control_transfer", "usb_bulk_read", "usb_bulk_write", "usb_session_start",
+                "usb_session_read", "usb_session_write", "usb_session_stop", "usb_status"
+            ),
+            "$usbToolNames"
+        )
+
+        val caps = mutableMapOf<EnvCapability, Boolean>().apply {
+            EnvCapability.entries.forEach { put(it, true) }
+        }
+        caps[EnvCapability.USB] = false
+        val execd = mutableListOf<String>()
+        val router = EnvRouter(
+            executor = object : EnvExecutor {
+                override fun execute(tool: String, args: Map<String, JsonValue>): JsonValue {
+                    execd.add(tool)
+                    return JsonString("ran:$tool")
+                }
+            },
+            isMasterEnabled = { true },
+            isCapabilityEnabled = { caps[it] ?: false }
+        )
+        fun usbOk(v: JsonValue): Boolean = (v.asObjectOrNull()?.get("ok") as? JsonBool)?.value == true
+        val sel = mapOf("selector" to JsonString("/dev/bus/usb/001/003"))
+        val deniedOpen = router.handle("usb_open", sel)
+        check("usb-open-capability-off-refused", !usbOk(deniedOpen) && execd.isEmpty(), "$deniedOpen")
+        caps[EnvCapability.USB] = true
+        val allowedOpen = router.handle("usb_open", sel)
+        check(
+            "usb-open-runs-when-enabled",
+            usbOk(allowedOpen) && execd == listOf("usb_open"),
+            "$allowedOpen"
+        )
+        val status = router.handle("usb_status", emptyMap())
+        check("usb-status-runs", usbOk(status) && execd.last() == "usb_status", "$status")
     }
 
     section("SUMMARY")

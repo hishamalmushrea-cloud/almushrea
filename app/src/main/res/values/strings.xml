@@ -1664,6 +1664,7 @@
     <string name="archive_title">Archive</string>
     <string name="selfdev_title">Self-Dev</string>
     <string name="external_env_title">External Access</string>
+    <string name="usb_hub_title">USB Hub</string>
     <string name="archive_search_hint">Search archived chats</string>
     <string name="archive_empty_title">Nothing archived</string>
     <string name="archive_empty_body">Archived chats wait here, out of the drawer, until you restore or delete them. Long-press a chat in the drawer to archive it, or let auto-archive tidy up old ones.</string>

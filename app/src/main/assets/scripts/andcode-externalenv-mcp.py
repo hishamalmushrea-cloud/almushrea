@@ -10,8 +10,10 @@ other apps on the device cannot read that file (it lives in the host app's
 private storage), so they cannot call the bridge.
 
 Tools: adb_devices/connect/pair/disconnect/shell/push/pull/install/input,
-usb_devices, network_scan, port_scan, ping, bluetooth_devices, wake_on_lan,
-ssh_exec, termux_status, termux_run_command. Every capability is behind a
+usb_devices/inspect/capabilities/request_permission/open/close/claim/release/
+control_transfer/bulk_read/bulk_write/session_start/session_read/session_write/
+session_stop/status, network_scan, port_scan, ping, bluetooth_devices,
+wake_on_lan, ssh_exec, termux_status, termux_run_command. Every capability is behind a
 user toggle in AndCode → External Access. Once the user enables a capability
 the agent acts autonomously within it — no per-call confirmation — and every
 call is recorded in the on-device audit log.
@@ -171,7 +173,96 @@ TOOLS = [
     ),
     _tool(
         "usb_devices",
-        "Enumerate USB devices visible to the host via UsbManager (OTG): names, vendor/product ids, classes, permission state. Enumeration only.",
+        "Enumerate USB devices with descriptor detail: VID/PID, manufacturer/product, serial when permitted, classes, permission state, interface/endpoint counts and matched profile.",
+        {},
+    ),
+    _tool(
+        "usb_inspect",
+        "Full descriptor view of one device (selector = deviceName path or VID:PID hex): all interfaces and endpoints (address, direction, transfer type, max packet, interval), raw descriptors hex, profile. No connection opened.",
+        {"selector": _S},
+        ["selector"],
+    ),
+    _tool(
+        "usb_capabilities",
+        "What can be done with a device: matched profile + support status, endpoints grouped by type/direction, permission state, supported operations and honest limitations.",
+        {"selector": _S},
+        ["selector"],
+    ),
+    _tool(
+        "usb_request_permission",
+        "Ask the user (Android dialog) to grant access to a USB device. Blocks until answered or timeoutMs (default 120000). Required before usb_open.",
+        {"selector": _S, "timeoutMs": _I},
+        ["selector"],
+    ),
+    _tool(
+        "usb_open",
+        "Open a USB connection (permission must be granted first) and create a session. Returns sessionId. Re-opening returns the live session.",
+        {"selector": _S},
+        ["selector"],
+    ),
+    _tool(
+        "usb_close",
+        "Close a USB session: stop reader, release interfaces, close connection.",
+        {"sessionId": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "usb_claim_interface",
+        "Claim an interface by id in a session (required before bulk/interrupt transfers on its endpoints). force=true detaches the kernel driver.",
+        {"sessionId": _S, "interfaceId": _I, "force": {"type": "boolean"}},
+        ["sessionId", "interfaceId"],
+    ),
+    _tool(
+        "usb_release_interface",
+        "Release a claimed interface in a session.",
+        {"sessionId": _S, "interfaceId": _I},
+        ["sessionId", "interfaceId"],
+    ),
+    _tool(
+        "usb_control_transfer",
+        "Control transfer on endpoint 0: requestType/request/value/index + dataHex (OUT) or length (IN). Returns transferred and IN dataHex. No claim needed.",
+        {"sessionId": _S, "requestType": _I, "request": _I, "value": _I, "index": _I, "dataHex": _S, "length": _I, "timeoutMs": _I},
+        ["sessionId", "requestType", "request"],
+    ),
+    _tool(
+        "usb_bulk_read",
+        "Synchronous bulk read from a bulk IN endpoint in a claimed interface. Returns bytesRead + dataHex.",
+        {"sessionId": _S, "endpoint": _I, "length": _I, "timeoutMs": _I},
+        ["sessionId", "endpoint", "length"],
+    ),
+    _tool(
+        "usb_bulk_write",
+        "Synchronous bulk write of dataHex to a bulk OUT endpoint in a claimed interface. Returns bytesWritten.",
+        {"sessionId": _S, "endpoint": _I, "dataHex": _S, "timeoutMs": _I},
+        ["sessionId", "endpoint", "dataHex"],
+    ),
+    _tool(
+        "usb_session_start",
+        "Start continuous receiving on a bulk/interrupt IN endpoint into the session buffer (background thread, returns immediately). Drain with usb_session_read.",
+        {"sessionId": _S, "endpoint": _I},
+        ["sessionId", "endpoint"],
+    ),
+    _tool(
+        "usb_session_read",
+        "Drain up to maxBytes from the session receive buffer. Returns dataHex, byteCount, bufferedRemaining, droppedBytes.",
+        {"sessionId": _S, "maxBytes": _I},
+        ["sessionId"],
+    ),
+    _tool(
+        "usb_session_write",
+        "Write dataHex to a bulk/interrupt OUT endpoint within a session. Returns bytesWritten.",
+        {"sessionId": _S, "endpoint": _I, "dataHex": _S, "timeoutMs": _I},
+        ["sessionId", "endpoint", "dataHex"],
+    ),
+    _tool(
+        "usb_session_stop",
+        "Stop the session reader thread; session and connection stay open, buffered data remains readable.",
+        {"sessionId": _S},
+        ["sessionId"],
+    ),
+    _tool(
+        "usb_status",
+        "USB subsystem status: connected device count and all open sessions (claimed interfaces, reader state, rx/tx counters, last error).",
         {},
     ),
     _tool(
