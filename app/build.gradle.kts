@@ -328,12 +328,14 @@ tasks.matching { it.name.contains("Fdroid") && it.name.contains("ArtProfile") }.
     enabled = false
 }
 
-// External Environment bridge: libadb-android resolves bcprov-jdk18on while
-// sshj resolves bcprov-jdk15to18 — identical org.bouncycastle classes, which
-// fails the duplicate-classes check. Keep only sshj's newer jdk15to18 (1.81)
-// on every classpath of this module.
+// External Environment bridge: libadb-android resolves the BouncyCastle
+// jdk18on artifacts (bcprov/bcpkix/bcutil 1.78.1) while sshj + our direct
+// declarations use jdk15to18 1.81 — identical org.bouncycastle classes, which
+// fails the duplicate-classes check. Keep only the jdk15to18 line.
 configurations.configureEach {
     exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
+    exclude(group = "org.bouncycastle", module = "bcpkix-jdk18on")
+    exclude(group = "org.bouncycastle", module = "bcutil-jdk18on")
 }
 
 dependencies {
