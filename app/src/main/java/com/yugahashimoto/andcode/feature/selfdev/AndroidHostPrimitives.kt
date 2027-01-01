@@ -6,7 +6,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
 import com.almushrea.selfdev.agent.WorkspaceHostPrimitives
-import com.almushrea.selfdev.json.JsonArray
 import com.almushrea.selfdev.json.JsonBool
 import com.almushrea.selfdev.json.JsonNumber
 import com.almushrea.selfdev.json.JsonObject
@@ -33,36 +32,45 @@ import com.yugahashimoto.andcode.feature.usb.UsbCoreService
 class AndroidHostPrimitives(
     private val context: Context,
     engineWorkspace: DevWorkspace,
-    guestWorkspace: DevWorkspace
+    guestWorkspace: DevWorkspace,
 ) : HostPrimitives by WorkspaceHostPrimitives(engineWorkspace) {
-
     private val guestPrimitives = WorkspaceHostPrimitives(guestWorkspace)
 
-    override fun guestFilesList(path: String, filter: String, sort: String): JsonValue =
-        guestPrimitives.filesList(path, filter, sort)
+    override fun guestFilesList(
+        path: String,
+        filter: String,
+        sort: String,
+    ): JsonValue = guestPrimitives.filesList(path, filter, sort)
 
     override fun guestFilesRead(path: String): JsonValue = guestPrimitives.filesRead(path)
 
-    override fun guestFilesWrite(path: String, content: String): JsonValue =
-        guestPrimitives.filesWrite(path, content)
+    override fun guestFilesWrite(
+        path: String,
+        content: String,
+    ): JsonValue = guestPrimitives.filesWrite(path, content)
 
-    override fun guestFilesCopy(from: String, to: String): JsonValue =
-        guestPrimitives.filesCopy(from, to)
+    override fun guestFilesCopy(
+        from: String,
+        to: String,
+    ): JsonValue = guestPrimitives.filesCopy(from, to)
 
-    override fun guestFilesMove(from: String, to: String): JsonValue =
-        guestPrimitives.filesMove(from, to)
+    override fun guestFilesMove(
+        from: String,
+        to: String,
+    ): JsonValue = guestPrimitives.filesMove(from, to)
 
     override fun guestFilesDelete(path: String): JsonValue = guestPrimitives.filesDelete(path)
 
     override fun deviceInfo(): JsonValue {
-        val fields = linkedMapOf<String, JsonValue>(
-            "manufacturer" to JsonString(Build.MANUFACTURER ?: ""),
-            "model" to JsonString(Build.MODEL ?: ""),
-            "device" to JsonString(Build.DEVICE ?: ""),
-            "brand" to JsonString(Build.BRAND ?: ""),
-            "androidVersion" to JsonString(Build.VERSION.RELEASE ?: ""),
-            "sdkInt" to JsonNumber(Build.VERSION.SDK_INT.toString())
-        )
+        val fields =
+            linkedMapOf<String, JsonValue>(
+                "manufacturer" to JsonString(Build.MANUFACTURER ?: ""),
+                "model" to JsonString(Build.MODEL ?: ""),
+                "device" to JsonString(Build.DEVICE ?: ""),
+                "brand" to JsonString(Build.BRAND ?: ""),
+                "androidVersion" to JsonString(Build.VERSION.RELEASE ?: ""),
+                "sdkInt" to JsonNumber(Build.VERSION.SDK_INT.toString()),
+            )
         runCatching {
             val battery = context.getSystemService(BatteryManager::class.java)
             val level = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
@@ -87,16 +95,17 @@ class AndroidHostPrimitives(
     override fun openApp(packageName: String): JsonValue {
         val pkg = packageName.trim()
         if (pkg.isBlank()) return JsonString("error: package is required")
-        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
-            ?: return JsonString("error: no launchable app for package $pkg")
+        val intent =
+            context.packageManager.getLaunchIntentForPackage(pkg)
+                ?: return JsonString("error: no launchable app for package $pkg")
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             context.startActivity(intent)
             JsonObject(
                 linkedMapOf<String, JsonValue>(
                     "launched" to JsonBool(true),
-                    "package" to JsonString(pkg)
-                )
+                    "package" to JsonString(pkg),
+                ),
             )
         } catch (e: Exception) {
             JsonString("error: ${e.message}")

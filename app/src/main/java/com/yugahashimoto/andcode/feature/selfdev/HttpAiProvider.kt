@@ -21,16 +21,19 @@ import java.net.URL
  * by the engine before it can be installed — the provider has no privileged path.
  */
 class HttpAiProvider(context: Context) : AiProvider {
-
     private val prefs = context.getSharedPreferences("selfdev_ai_provider", Context.MODE_PRIVATE)
 
-    override fun generateManifestJson(request: String, contextSummary: String): String? {
+    override fun generateManifestJson(
+        request: String,
+        contextSummary: String,
+    ): String? {
         val endpoint = prefs.getString("endpoint", "")?.trim().orEmpty()
         if (endpoint.isBlank()) return null
         val apiKey = prefs.getString("apiKey", "")?.trim().orEmpty()
         val model = prefs.getString("model", "")?.trim().orEmpty().ifBlank { "gpt-4o-mini" }
 
-        val systemPrompt = """
+        val systemPrompt =
+            """
             You generate ONE dynamic feature package for the AndCode Dynamic Feature Engine.
             Reply with a single JSON object only, no markdown, no commentary.
             Fields: id (kebab-case), name, version (MAJOR.MINOR.PATCH), coreApi (">=1.0.0,<2.0.0"),
@@ -43,30 +46,33 @@ class HttpAiProvider(context: Context) : AiProvider {
             {"${'$'}state":"key"}, {"${'$'}input":"nodeId"}, {"${'$'}arg":"name"} value references).
             If the request cannot be expressed dynamically, reply {"requiresApk":true,"reason":"..."}.
             Context: $contextSummary
-        """.trimIndent()
+            """.trimIndent()
 
-        val body = JsonObject(
-            linkedMapOf(
-                "model" to JsonString(model),
-                "temperature" to com.almushrea.selfdev.json.JsonNumber("0.2"),
-                "messages" to JsonArray(
-                    listOf(
-                        JsonObject(mapOf("role" to JsonString("system"), "content" to JsonString(systemPrompt))),
-                        JsonObject(mapOf("role" to JsonString("user"), "content" to JsonString(request)))
-                    )
-                )
+        val body =
+            JsonObject(
+                linkedMapOf(
+                    "model" to JsonString(model),
+                    "temperature" to com.almushrea.selfdev.json.JsonNumber("0.2"),
+                    "messages" to
+                        JsonArray(
+                            listOf(
+                                JsonObject(mapOf("role" to JsonString("system"), "content" to JsonString(systemPrompt))),
+                                JsonObject(mapOf("role" to JsonString("user"), "content" to JsonString(request))),
+                            ),
+                        ),
+                ),
             )
-        )
 
         return try {
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 20_000
-                readTimeout = 30_000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                if (apiKey.isNotBlank()) setRequestProperty("Authorization", "Bearer $apiKey")
-            }
+            val conn =
+                (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 20_000
+                    readTimeout = 30_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    if (apiKey.isNotBlank()) setRequestProperty("Authorization", "Bearer $apiKey")
+                }
             conn.outputStream.use { it.write(MiniJson.stringify(body).toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode !in 200..299) return null
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
@@ -77,10 +83,11 @@ class HttpAiProvider(context: Context) : AiProvider {
     }
 
     private fun extractContent(responseJson: String): String? {
-        val content = MiniJson.parse(responseJson).asObjectOrNull()
-            ?.arr("choices")?.firstOrNull()
-            ?.let { (it as? JsonObject)?.entries }
-            ?.obj("message")?.str("content") ?: return null
+        val content =
+            MiniJson.parse(responseJson).asObjectOrNull()
+                ?.arr("choices")?.firstOrNull()
+                ?.let { (it as? JsonObject)?.entries }
+                ?.obj("message")?.str("content") ?: return null
         // Tolerate markdown fences / surrounding prose: keep the outermost JSON object.
         val start = content.indexOf('{')
         val end = content.lastIndexOf('}')

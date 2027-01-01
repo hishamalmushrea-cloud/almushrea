@@ -15,15 +15,26 @@ import com.almushrea.selfdev.json.JsonString
 import com.almushrea.selfdev.json.JsonValue
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbStream
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.BasicConstraints
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.KeyUsage
+import org.bouncycastle.asn1.x509.SubjectKeyIdentifier
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.KeyPairGenerator
+import java.math.BigInteger
 import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.Security
 import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
@@ -33,17 +44,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.math.BigInteger
-import java.security.MessageDigest
-import java.security.Security
-import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.asn1.x509.BasicConstraints
-import org.bouncycastle.asn1.x509.Extension
-import org.bouncycastle.asn1.x509.KeyUsage
-import org.bouncycastle.asn1.x509.SubjectKeyIdentifier
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.jce.provider.BouncyCastleProvider
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 /**
  * RSA keypair + self-signed certificate for ADB authentication, generated once and
@@ -53,16 +53,17 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
  * is absent from android.jar, so the README's sun-based example cannot compile here.
  */
 private object EnvAdbKeys {
-
     fun loadOrCreate(dir: File): Pair<PrivateKey, Certificate> {
         val keyFile = File(dir, "adb_private_key.der")
         val certFile = File(dir, "adb_cert.der")
         if (keyFile.isFile && certFile.isFile) {
             try {
-                val key = KeyFactory.getInstance("RSA")
-                    .generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
-                val cert = CertificateFactory.getInstance("X.509")
-                    .generateCertificate(ByteArrayInputStream(certFile.readBytes()))
+                val key =
+                    KeyFactory.getInstance("RSA")
+                        .generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
+                val cert =
+                    CertificateFactory.getInstance("X.509")
+                        .generateCertificate(ByteArrayInputStream(certFile.readBytes()))
                 return key to cert
             } catch (e: Exception) {
                 // Corrupt/part-written key material: regenerate below rather than brick ADB.
@@ -83,15 +84,22 @@ private object EnvAdbKeys {
         val serial = BigInteger.valueOf(1L + (Random().nextInt() and 0x7FFFFFFF))
         val keyIdentifier = MessageDigest.getInstance("SHA-1").digest(publicKey.encoded)
         val ski = SubjectKeyIdentifier(keyIdentifier)
-        val builder = JcaX509v3CertificateBuilder(
-            subject, serial, notBefore, notAfter, subject, publicKey
-        )
+        val builder =
+            JcaX509v3CertificateBuilder(
+                subject,
+                serial,
+                notBefore,
+                notAfter,
+                subject,
+                publicKey,
+            )
         builder.addExtension(Extension.subjectKeyIdentifier, false, ski)
         builder.addExtension(Extension.keyUsage, false, KeyUsage(KeyUsage.digitalSignature))
         builder.addExtension(Extension.basicConstraints, false, BasicConstraints(true))
         val signer = JcaContentSignerBuilder("SHA512withRSA").setProvider("BC").build(privateKey)
-        val cert = CertificateFactory.getInstance("X.509")
-            .generateCertificate(ByteArrayInputStream(builder.build(signer).encoded))
+        val cert =
+            CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(builder.build(signer).encoded))
         dir.mkdirs()
         keyFile.writeBytes(privateKey.encoded)
         certFile.writeBytes(cert.encoded)
@@ -102,9 +110,8 @@ private object EnvAdbKeys {
 /** One libadb connection manager per endpoint, all sharing the persisted keypair. */
 private class EnvAdbManager(
     private val privateKey: PrivateKey,
-    private val certificate: Certificate
+    private val certificate: Certificate,
 ) : AbsAdbConnectionManager() {
-
     init {
         setApi(Build.VERSION.SDK_INT)
     }
@@ -129,7 +136,6 @@ private class EnvAdbManager(
  * the "Allow USB debugging?" prompt on the target device).
  */
 class AdbBridge(context: Context) {
-
     private val appContext = context.applicationContext
     private val keyDir = File(appContext.filesDir, "external-env").apply { mkdirs() }
     private val keyCert: Pair<PrivateKey, Certificate> by lazy { EnvAdbKeys.loadOrCreate(keyDir) }
@@ -137,37 +143,42 @@ class AdbBridge(context: Context) {
     private val deviceInfo = ConcurrentHashMap<String, Pair<String, String>>()
 
     fun devices(): JsonValue {
-        val connected = connections.keys.sorted().map { endpoint ->
-            val (model, serial) = deviceInfo[endpoint] ?: ("" to "")
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "endpoint" to JsonString(endpoint),
-                    "model" to JsonString(model),
-                    "serial" to JsonString(serial),
-                    "connected" to JsonBool(true)
+        val connected =
+            connections.keys.sorted().map { endpoint ->
+                val (model, serial) = deviceInfo[endpoint] ?: ("" to "")
+                JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "endpoint" to JsonString(endpoint),
+                        "model" to JsonString(model),
+                        "serial" to JsonString(serial),
+                        "connected" to JsonBool(true),
+                    ),
                 )
-            )
-        }
-        val discovered = discoverWirelessDebugging().map { (name, host, port) ->
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "name" to JsonString(name),
-                    "host" to JsonString(host),
-                    "port" to JsonNumber(port.toString()),
-                    "endpoint" to JsonString("$host:$port"),
-                    "connected" to JsonBool(connections.containsKey("$host:$port"))
+            }
+        val discovered =
+            discoverWirelessDebugging().map { (name, host, port) ->
+                JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "name" to JsonString(name),
+                        "host" to JsonString(host),
+                        "port" to JsonNumber(port.toString()),
+                        "endpoint" to JsonString("$host:$port"),
+                        "connected" to JsonBool(connections.containsKey("$host:$port")),
+                    ),
                 )
-            )
-        }
+            }
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "connected" to JsonArray(connected),
-                "discovered" to JsonArray(discovered)
-            )
+                "discovered" to JsonArray(discovered),
+            ),
         )
     }
 
-    fun connect(host: String, port: Int): JsonValue {
+    fun connect(
+        host: String,
+        port: Int,
+    ): JsonValue {
         val endpoint = "$host:$port"
         val manager = connections.getOrPut(endpoint) { newManager() }
         try {
@@ -177,18 +188,24 @@ class AdbBridge(context: Context) {
             throw IllegalArgumentException(
                 "connect to $endpoint failed: ${e.message}. Enable Wireless debugging " +
                     "on the target, pair with adb_pair if asked, accept the debugging " +
-                    "prompt on the target, then retry."
+                    "prompt on the target, then retry.",
             )
         }
-        val model = runCatching { exec(manager, "getprop ro.product.model").trim() }
-            .getOrDefault("")
-        val serial = runCatching { exec(manager, "getprop ro.serialno").trim() }
-            .getOrDefault("")
+        val model =
+            runCatching { exec(manager, "getprop ro.product.model").trim() }
+                .getOrDefault("")
+        val serial =
+            runCatching { exec(manager, "getprop ro.serialno").trim() }
+                .getOrDefault("")
         deviceInfo[endpoint] = model to serial
         return deviceJson(endpoint, model, serial)
     }
 
-    fun pair(host: String, port: Int, code: String): JsonValue {
+    fun pair(
+        host: String,
+        port: Int,
+        code: String,
+    ): JsonValue {
         val manager = newManager()
         try {
             manager.pair(host, port, code)
@@ -199,8 +216,8 @@ class AdbBridge(context: Context) {
             linkedMapOf<String, JsonValue>(
                 "paired" to JsonBool(true),
                 "host" to JsonString(host),
-                "port" to JsonNumber(port.toString())
-            )
+                "port" to JsonNumber(port.toString()),
+            ),
         )
     }
 
@@ -215,26 +232,36 @@ class AdbBridge(context: Context) {
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "disconnected" to JsonBool(true),
-                "endpoint" to JsonString(endpoint)
-            )
+                "endpoint" to JsonString(endpoint),
+            ),
         )
     }
 
-    fun shell(endpoint: String, command: String): JsonValue =
-        JsonString(exec(managerFor(endpoint), command))
+    fun shell(
+        endpoint: String,
+        command: String,
+    ): JsonValue = JsonString(exec(managerFor(endpoint), command))
 
-    fun push(endpoint: String, localFile: File, remotePath: String): JsonValue {
+    fun push(
+        endpoint: String,
+        localFile: File,
+        remotePath: String,
+    ): JsonValue {
         syncSend(managerFor(endpoint), localFile, remotePath)
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "pushed" to JsonBool(true),
                 "remotePath" to JsonString(remotePath),
-                "bytes" to JsonNumber(localFile.length().toString())
-            )
+                "bytes" to JsonNumber(localFile.length().toString()),
+            ),
         )
     }
 
-    fun pull(endpoint: String, remotePath: String, localFile: File): JsonValue {
+    fun pull(
+        endpoint: String,
+        remotePath: String,
+        localFile: File,
+    ): JsonValue {
         val bytes = syncReceive(managerFor(endpoint), remotePath)
         localFile.parentFile?.mkdirs()
         localFile.writeBytes(bytes)
@@ -242,37 +269,44 @@ class AdbBridge(context: Context) {
             linkedMapOf<String, JsonValue>(
                 "pulled" to JsonBool(true),
                 "localPath" to JsonString(localFile.name),
-                "bytes" to JsonNumber(bytes.size.toString())
-            )
+                "bytes" to JsonNumber(bytes.size.toString()),
+            ),
         )
     }
 
-    fun install(endpoint: String, localFile: File): JsonValue {
+    fun install(
+        endpoint: String,
+        localFile: File,
+    ): JsonValue {
         val manager = managerFor(endpoint)
         val remote = "/data/local/tmp/andcode-env-${localFile.name}"
         syncSend(manager, localFile, remote)
-        val output = try {
-            exec(manager, "pm install -r $remote")
-        } finally {
-            runCatching { exec(manager, "rm -f $remote") }
-        }
+        val output =
+            try {
+                exec(manager, "pm install -r $remote")
+            } finally {
+                runCatching { exec(manager, "rm -f $remote") }
+            }
         val trimmed = output.trim()
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "endpoint" to JsonString(endpoint),
                 "installed" to JsonBool(trimmed.contains("Success", ignoreCase = true)),
-                "output" to JsonString(trimmed.take(2000))
-            )
+                "output" to JsonString(trimmed.take(2000)),
+            ),
         )
     }
 
-    fun input(endpoint: String, command: String): JsonValue {
+    fun input(
+        endpoint: String,
+        command: String,
+    ): JsonValue {
         val output = exec(managerFor(endpoint), command).trim()
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "sent" to JsonBool(true),
-                "output" to JsonString(output.take(500))
-            )
+                "output" to JsonString(output.take(500)),
+            ),
         )
     }
 
@@ -285,18 +319,25 @@ class AdbBridge(context: Context) {
         connections[endpoint]
             ?: throw IllegalArgumentException("not connected to $endpoint; call adb_connect first")
 
-    private fun deviceJson(endpoint: String, model: String, serial: String): JsonObject =
+    private fun deviceJson(
+        endpoint: String,
+        model: String,
+        serial: String,
+    ): JsonObject =
         JsonObject(
             linkedMapOf<String, JsonValue>(
                 "endpoint" to JsonString(endpoint),
                 "model" to JsonString(model),
                 "serial" to JsonString(serial),
-                "connected" to JsonBool(true)
-            )
+                "connected" to JsonBool(true),
+            ),
         )
 
     /** One-shot command via the exec: service; reads to EOF with a hard timeout. */
-    private fun exec(manager: EnvAdbManager, command: String): String {
+    private fun exec(
+        manager: EnvAdbManager,
+        command: String,
+    ): String {
         val stream: AdbStream = manager.openStream("exec:$command")
         try {
             return readStreamText(stream.openInputStream(), EXEC_TIMEOUT_SECONDS)
@@ -305,20 +346,24 @@ class AdbBridge(context: Context) {
         }
     }
 
-    private fun readStreamText(input: InputStream, timeoutSeconds: Long): String {
+    private fun readStreamText(
+        input: InputStream,
+        timeoutSeconds: Long,
+    ): String {
         val buffer = ByteArrayOutputStream()
-        val reader = Thread {
-            try {
-                val chunk = ByteArray(8192)
-                while (true) {
-                    val n = input.read(chunk)
-                    if (n < 0) break
-                    buffer.write(chunk, 0, n)
+        val reader =
+            Thread {
+                try {
+                    val chunk = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(chunk)
+                        if (n < 0) break
+                        buffer.write(chunk, 0, n)
+                    }
+                } catch (e: Exception) {
+                    // Stream closed by timeout path below.
                 }
-            } catch (e: Exception) {
-                // Stream closed by timeout path below.
             }
-        }
         reader.isDaemon = true
         reader.start()
         reader.join(TimeUnit.SECONDS.toMillis(timeoutSeconds))
@@ -331,7 +376,11 @@ class AdbBridge(context: Context) {
 
     // --- ADB sync protocol (SEND/DATA/DONE, RECV) over the sync: service ---
 
-    private fun syncSend(manager: EnvAdbManager, localFile: File, remotePath: String) {
+    private fun syncSend(
+        manager: EnvAdbManager,
+        localFile: File,
+        remotePath: String,
+    ) {
         val stream: AdbStream = manager.openStream("sync:")
         try {
             val out = stream.openOutputStream()
@@ -356,7 +405,10 @@ class AdbBridge(context: Context) {
     }
 
     /** Streams [input] to the sync output as DATA chunks until end of stream. */
-    private fun copyToSyncStream(input: InputStream, out: OutputStream) {
+    private fun copyToSyncStream(
+        input: InputStream,
+        out: OutputStream,
+    ) {
         val chunk = ByteArray(SYNC_CHUNK_BYTES)
         var n = input.read(chunk)
         while (n >= 0) {
@@ -370,7 +422,10 @@ class AdbBridge(context: Context) {
         }
     }
 
-    private fun syncReceive(manager: EnvAdbManager, remotePath: String): ByteArray {
+    private fun syncReceive(
+        manager: EnvAdbManager,
+        remotePath: String,
+    ): ByteArray {
         val stream: AdbStream = manager.openStream("sync:")
         try {
             val out = stream.openOutputStream()
@@ -391,7 +446,7 @@ class AdbBridge(context: Context) {
                     "FAIL" -> {
                         val len = readLengthLE(input)
                         throw IllegalArgumentException(
-                            "device refused pull: ${readFully(input, len).toString(Charsets.UTF_8)}"
+                            "device refused pull: ${readFully(input, len).toString(Charsets.UTF_8)}",
                         )
                     }
                     else -> throw IllegalArgumentException("unexpected sync id: $id")
@@ -402,7 +457,10 @@ class AdbBridge(context: Context) {
         }
     }
 
-    private fun writeLengthLE(out: OutputStream, value: Int) {
+    private fun writeLengthLE(
+        out: OutputStream,
+        value: Int,
+    ) {
         out.write(value and 0xFF)
         out.write((value ushr 8) and 0xFF)
         out.write((value ushr 16) and 0xFF)
@@ -415,7 +473,10 @@ class AdbBridge(context: Context) {
             ((b[2].toInt() and 0xFF) shl 16) or ((b[3].toInt() and 0xFF) shl 24)
     }
 
-    private fun readFully(input: InputStream, length: Int): ByteArray {
+    private fun readFully(
+        input: InputStream,
+        length: Int,
+    ): ByteArray {
         val result = ByteArray(length)
         var offset = 0
         while (offset < length) {
@@ -430,23 +491,35 @@ class AdbBridge(context: Context) {
     private fun discoverWirelessDebugging(): List<Triple<String, String, Int>> {
         val nsd = appContext.getSystemService(NsdManager::class.java) ?: return emptyList()
         val wifi = appContext.getSystemService(WifiManager::class.java)
-        val lock = wifi?.createMulticastLock("andcode-env-mdns")?.apply {
-            setReferenceCounted(false)
-            acquire()
-        }
+        val lock =
+            wifi?.createMulticastLock("andcode-env-mdns")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
         try {
             val found = CopyOnWriteArrayList<NsdServiceInfo>()
-            val listener = object : NsdManager.DiscoveryListener {
-                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                    found.add(serviceInfo)
-                }
+            val listener =
+                object : NsdManager.DiscoveryListener {
+                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                        found.add(serviceInfo)
+                    }
 
-                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
-                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
-                override fun onDiscoveryStarted(serviceType: String) = Unit
-                override fun onDiscoveryStopped(serviceType: String) = Unit
-                override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
-            }
+                    override fun onStartDiscoveryFailed(
+                        serviceType: String,
+                        errorCode: Int,
+                    ) = Unit
+
+                    override fun onStopDiscoveryFailed(
+                        serviceType: String,
+                        errorCode: Int,
+                    ) = Unit
+
+                    override fun onDiscoveryStarted(serviceType: String) = Unit
+
+                    override fun onDiscoveryStopped(serviceType: String) = Unit
+
+                    override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
+                }
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
             Thread.sleep(DISCOVERY_WINDOW_MS)
             runCatching { nsd.stopServiceDiscovery(listener) }
@@ -457,24 +530,30 @@ class AdbBridge(context: Context) {
             @Suppress("DEPRECATION")
             for (info in found) {
                 @Suppress("DEPRECATION")
-                nsd.resolveService(info, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                        latch.countDown()
-                    }
-
-                    override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                        @Suppress("DEPRECATION")
-                        val host = serviceInfo.host?.hostAddress ?: ""
-                        handler.post {
-                            if (host.isNotBlank() && serviceInfo.port > 0) {
-                                resolved.add(
-                                    Triple(serviceInfo.serviceName ?: "", host, serviceInfo.port)
-                                )
-                            }
+                nsd.resolveService(
+                    info,
+                    object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(
+                            serviceInfo: NsdServiceInfo,
+                            errorCode: Int,
+                        ) {
                             latch.countDown()
                         }
-                    }
-                })
+
+                        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                            @Suppress("DEPRECATION")
+                            val host = serviceInfo.host?.hostAddress ?: ""
+                            handler.post {
+                                if (host.isNotBlank() && serviceInfo.port > 0) {
+                                    resolved.add(
+                                        Triple(serviceInfo.serviceName ?: "", host, serviceInfo.port),
+                                    )
+                                }
+                                latch.countDown()
+                            }
+                        }
+                    },
+                )
             }
             latch.await(3, TimeUnit.SECONDS)
             return resolved

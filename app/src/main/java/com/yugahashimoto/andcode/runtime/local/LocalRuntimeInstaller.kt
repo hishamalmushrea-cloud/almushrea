@@ -709,7 +709,10 @@ class LocalRuntimeInstaller(
 
     private fun provisionExternalEnvMcp(rootfs: File) =
         provisionBuiltInMcp(
-            rootfs, EXTERNAL_ENV_MCP_NAME, EXTERNAL_ENV_MCP_BIN, EXTERNAL_ENV_MCP_TIMEOUT_MILLIS
+            rootfs,
+            EXTERNAL_ENV_MCP_NAME,
+            EXTERNAL_ENV_MCP_BIN,
+            EXTERNAL_ENV_MCP_TIMEOUT_MILLIS,
         )
 
     /**

@@ -29,77 +29,92 @@ import java.util.concurrent.ConcurrentHashMap
  * is not IMPLEMENTED refuse attachment with their honest blocker text.
  */
 object UsbDriverManager {
-
     private val guards = ConcurrentHashMap<String, SessionDriverGuard>()
 
-    private fun guardFor(sessionId: String): SessionDriverGuard =
-        guards.getOrPut(sessionId) { SessionDriverGuard() }
+    private fun guardFor(sessionId: String): SessionDriverGuard = guards.getOrPut(sessionId) { SessionDriverGuard() }
 
     // -- attach entry points -------------------------------------------------
 
-    fun attachSerial(sessionId: String, params: Map<String, JsonValue>): JsonValue {
+    fun attachSerial(
+        sessionId: String,
+        params: Map<String, JsonValue>,
+    ): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = requireNotNull(resolveDriver(session)) {
-            "no driver resolved for this device — see driver_status"
-        }
+        val driver =
+            requireNotNull(resolveDriver(session)) {
+                "no driver resolved for this device — see driver_status"
+            }
         return attachSerialAs(sessionId, driver, params)
     }
 
     fun attachMtp(sessionId: String): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = checkNotNull(UsbDrivers.byId("mtp")) {
-            "mtp driver registration missing"
-        }
-        val attachment = guardFor(sessionId).attach(driver) {
-            MtpClient.openOnSession(session)
-            MtpHandle(sessionId)
-        }
+        val driver =
+            checkNotNull(UsbDrivers.byId("mtp")) {
+                "mtp driver registration missing"
+            }
+        val attachment =
+            guardFor(sessionId).attach(driver) {
+                MtpClient.openOnSession(session)
+                MtpHandle(sessionId)
+            }
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "sessionId" to JsonString(sessionId),
                 "driverId" to JsonString(driver.descriptor.id),
                 "state" to JsonString(attachment.state.name),
-                "attachment" to attachmentJson(attachment)
-            )
+                "attachment" to attachmentJson(attachment),
+            ),
         )
     }
 
     /** Lightweight HID attachment: validates the descriptor is reachable. */
-    fun attachHid(sessionId: String, interfaceId: Int): JsonValue {
+    fun attachHid(
+        sessionId: String,
+        interfaceId: Int,
+    ): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = checkNotNull(UsbDrivers.byId("hid")) {
-            "hid driver registration missing"
-        }
+        val driver =
+            checkNotNull(UsbDrivers.byId("hid")) {
+                "hid driver registration missing"
+            }
         // Validate first so attach fails honestly on non-HID devices.
         HidManager.inspect(sessionId, interfaceId)
-        val attachment = guardFor(sessionId).attach(driver) {
-            HidHandle(sessionId)
-        }
+        val attachment =
+            guardFor(sessionId).attach(driver) {
+                HidHandle(sessionId)
+            }
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "sessionId" to JsonString(sessionId),
                 "driverId" to JsonString(driver.descriptor.id),
                 "interfaceId" to JsonNumber(interfaceId.toString()),
                 "state" to JsonString(attachment.state.name),
-                "attachment" to attachmentJson(attachment)
-            )
+                "attachment" to attachmentJson(attachment),
+            ),
         )
     }
 
     /** Generic attach used by driver_attach: resolves by id or device profile. */
-    fun attach(sessionId: String, driverId: String?, params: Map<String, JsonValue>): JsonValue {
+    fun attach(
+        sessionId: String,
+        driverId: String?,
+        params: Map<String, JsonValue>,
+    ): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
-        val driver = driverId?.let { UsbDrivers.byId(it) }
-            ?: resolveDriver(session)
-            ?: throw IllegalArgumentException(
-                "no driver resolved for this device — see driver_status"
-            )
+        val driver =
+            driverId?.let { UsbDrivers.byId(it) }
+                ?: resolveDriver(session)
+                ?: throw IllegalArgumentException(
+                    "no driver resolved for this device — see driver_status",
+                )
         return when (driver.descriptor.id) {
             "mtp" -> attachMtp(sessionId)
-            "hid" -> attachHid(
-                sessionId,
-                (params["interfaceId"] as? JsonNumber)?.raw?.toIntOrNull() ?: 0
-            )
+            "hid" ->
+                attachHid(
+                    sessionId,
+                    (params["interfaceId"] as? JsonNumber)?.raw?.toIntOrNull() ?: 0,
+                )
             "flipper" -> attachSerialAs(sessionId, driver, params)
             else -> {
                 if (driver.descriptor.id.startsWith("serial-")) {
@@ -108,7 +123,7 @@ object UsbDriverManager {
                     val status = driver.descriptor.status
                     throw IllegalArgumentException(
                         "driver ${driver.descriptor.id} cannot attach: status=$status. " +
-                            driver.descriptor.notes
+                            driver.descriptor.notes,
                     )
                 }
             }
@@ -118,20 +133,21 @@ object UsbDriverManager {
     private fun attachSerialAs(
         sessionId: String,
         driver: com.almushrea.selfdev.env.UsbProtocolDriver,
-        params: Map<String, JsonValue>
+        params: Map<String, JsonValue>,
     ): JsonValue {
         val session = UsbCoreService.sessionOrThrow(sessionId)
         if (driver.descriptor.status != UsbDriverStatus.IMPLEMENTED) {
             throw IllegalArgumentException(
                 "driver ${driver.descriptor.id} cannot attach: status=" +
-                    "${driver.descriptor.status}. ${driver.descriptor.notes}"
+                    "${driver.descriptor.status}. ${driver.descriptor.notes}",
             )
         }
         val lines = parseSerialParams(params)
-        val attachment = guardFor(sessionId).attach(driver) {
-            val port = SerialPortManager.openPort(session, lines)
-            SerialHandle(sessionId, port)
-        }
+        val attachment =
+            guardFor(sessionId).attach(driver) {
+                val port = SerialPortManager.openPort(session, lines)
+                SerialHandle(sessionId, port)
+            }
         val info = SerialPortManager.portInfo(sessionId)
         return JsonObject(
             linkedMapOf<String, JsonValue>(
@@ -141,8 +157,8 @@ object UsbDriverManager {
                 "attachment" to attachmentJson(attachment),
                 "usbDriver" to JsonString(info?.first ?: ""),
                 "portNumber" to JsonNumber((info?.second ?: -1).toString()),
-                "parameters" to SerialPortManager.appliedParamsJson(lines)
-            )
+                "parameters" to SerialPortManager.appliedParamsJson(lines),
+            ),
         )
     }
 
@@ -159,15 +175,14 @@ object UsbDriverManager {
             linkedMapOf<String, JsonValue>(
                 "sessionId" to JsonString(sessionId),
                 "detachedDriverId" to JsonString(detached?.driver?.descriptor?.id ?: ""),
-                "state" to JsonString("DETACHED")
-            )
+                "state" to JsonString("DETACHED"),
+            ),
         )
     }
 
     // -- status / capability discovery ---------------------------------------
 
-    fun attachedDriverId(sessionId: String): String? =
-        guards[sessionId]?.attached()?.driver?.descriptor?.id
+    fun attachedDriverId(sessionId: String): String? = guards[sessionId]?.attached()?.driver?.descriptor?.id
 
     internal fun attachmentInfo(sessionId: String?): JsonValue {
         if (sessionId == null) return JsonNull
@@ -183,16 +198,16 @@ object UsbDriverManager {
                         "attached" to JsonBool(false),
                         "driverId" to JsonString(errored.driver.descriptor.id),
                         "state" to JsonString("ERROR"),
-                        "lastError" to (errored.lastError?.let { JsonString(it) } ?: JsonNull)
-                    )
+                        "lastError" to (errored.lastError?.let { JsonString(it) } ?: JsonNull),
+                    ),
                 )
             } else {
                 JsonObject(
                     linkedMapOf<String, JsonValue>(
                         "attached" to JsonBool(false),
                         "driverId" to JsonNull,
-                        "state" to JsonString("DETACHED")
-                    )
+                        "state" to JsonString("DETACHED"),
+                    ),
                 )
             }
         }
@@ -202,27 +217,28 @@ object UsbDriverManager {
     /** Capability block for driver_status: ops filtered by real endpoints. */
     internal fun capabilityBlock(
         session: UsbSession?,
-        driver: com.almushrea.selfdev.env.UsbProtocolDriver?
+        driver: com.almushrea.selfdev.env.UsbProtocolDriver?,
     ): JsonObject {
         if (driver == null) {
             return JsonObject(
                 linkedMapOf<String, JsonValue>(
                     "availableOperations" to JsonArray(emptyList()),
                     "missingEndpoints" to JsonArray(emptyList()),
-                    "attachment" to attachmentInfo(session?.id)
-                )
+                    "attachment" to attachmentInfo(session?.id),
+                ),
             )
         }
         val endpoints = session?.let { UsbCoreService.endpointInfos(it) } ?: emptyList()
         val missing = missingEndpointRequirements(driver, endpoints)
         return JsonObject(
             linkedMapOf<String, JsonValue>(
-                "availableOperations" to JsonArray(
-                    availableOperations(driver, endpoints).map { JsonString(it) }
-                ),
+                "availableOperations" to
+                    JsonArray(
+                        availableOperations(driver, endpoints).map { JsonString(it) },
+                    ),
                 "missingEndpoints" to JsonArray(missing.map { JsonString(it.name) }),
-                "attachment" to attachmentInfo(session?.id)
-            )
+                "attachment" to attachmentInfo(session?.id),
+            ),
         )
     }
 
@@ -237,7 +253,10 @@ object UsbDriverManager {
      * fresh attach replaces it — without closing the (already dead) handle
      * twice.
      */
-    fun invalidate(sessionId: String, message: String) {
+    fun invalidate(
+        sessionId: String,
+        message: String,
+    ) {
         guards[sessionId]?.invalidate(message)
     }
 
@@ -252,24 +271,23 @@ object UsbDriverManager {
                 deviceSubclass = session.device.deviceSubclass,
                 deviceProtocol = session.device.deviceProtocol,
                 manufacturerName = session.device.manufacturerName ?: "",
-                productName = session.device.productName ?: ""
-            )
+                productName = session.device.productName ?: "",
+            ),
         )
 
-    private fun attachmentJson(
-        attachment: com.almushrea.selfdev.env.DriverAttachment
-    ): JsonObject = JsonObject(
-        linkedMapOf<String, JsonValue>(
-            "attached" to JsonBool(attachment.isAttached()),
-            "driverId" to JsonString(attachment.driver.descriptor.id),
-            "state" to JsonString(attachment.state.name),
-            "lastError" to (attachment.lastError?.let { JsonString(it) } ?: JsonNull)
+    private fun attachmentJson(attachment: com.almushrea.selfdev.env.DriverAttachment): JsonObject =
+        JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "attached" to JsonBool(attachment.isAttached()),
+                "driverId" to JsonString(attachment.driver.descriptor.id),
+                "state" to JsonString(attachment.state.name),
+                "lastError" to (attachment.lastError?.let { JsonString(it) } ?: JsonNull),
+            ),
         )
-    )
 
     private class SerialHandle(
         private val sessionId: String,
-        val port: SerialPortManager.AttachedPort
+        val port: SerialPortManager.AttachedPort,
     ) : DriverHandle {
         override fun close() = SerialPortManager.closePort(sessionId)
     }

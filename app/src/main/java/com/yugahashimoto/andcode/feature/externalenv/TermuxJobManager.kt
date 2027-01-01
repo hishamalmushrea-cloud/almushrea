@@ -3,7 +3,6 @@ package com.yugahashimoto.andcode.feature.externalenv
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import com.almushrea.selfdev.json.JsonArray
 import com.almushrea.selfdev.json.JsonBool
 import com.almushrea.selfdev.json.JsonNull
 import com.almushrea.selfdev.json.JsonNumber
@@ -34,13 +33,15 @@ import java.util.UUID
  * killing its pid usually fails — the cancelled marker still records intent.
  */
 class TermuxJobManager(context: Context) {
-
     private val appContext = context.applicationContext
     private val jobsRoot: File =
         File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "termux-jobs")
             .apply { mkdirs() }
 
-    fun start(command: String, timeoutMs: Int): JsonValue {
+    fun start(
+        command: String,
+        timeoutMs: Int,
+    ): JsonValue {
         pruneFinishedJobs()
         val jobId = "job-" + UUID.randomUUID().toString().take(8)
         val dir = File(jobsRoot, jobId).apply { mkdirs() }
@@ -55,64 +56,71 @@ class TermuxJobManager(context: Context) {
                 "state" to JsonString(TermuxJobState.PREPARING.name.lowercase()),
                 "jobDir" to JsonString(dir.absolutePath),
                 "timeoutMs" to JsonNumber(timeoutMs.toString()),
-                "note" to JsonString(
-                    "Poll with termux_job_poll. Requires Termux storage access to " +
-                        "the job directory; if Termux cannot read it, the job " +
-                        "reports TIMEOUT instead of hanging."
-                )
-            )
+                "note" to
+                    JsonString(
+                        "Poll with termux_job_poll. Requires Termux storage access to " +
+                            "the job directory; if Termux cannot read it, the job " +
+                            "reports TIMEOUT instead of hanging.",
+                    ),
+            ),
         )
     }
 
     fun poll(jobId: String): JsonValue {
         val dir = jobDirOrThrow(jobId)
         val (timeoutMs, startedAtMs) = readMeta(dir)
-        val exitCode = File(dir, "exitcode").let { f ->
-            if (f.exists()) f.readText().trim().toIntOrNull() else null
-        }
+        val exitCode =
+            File(dir, "exitcode").let { f ->
+                if (f.exists()) f.readText().trim().toIntOrNull() else null
+            }
         val pidPresent = File(dir, "pid").exists()
         val cancelled = File(dir, "cancelled").exists()
-        val state = deriveTermuxJobState(
-            exitCode = exitCode,
-            pidPresent = pidPresent,
-            ageMs = System.currentTimeMillis() - startedAtMs,
-            timeoutMs = timeoutMs.toLong(),
-            cancelled = cancelled
-        )
-        val timeoutExpired = exitCode == null && !cancelled &&
-            (System.currentTimeMillis() - startedAtMs) > timeoutMs
+        val state =
+            deriveTermuxJobState(
+                exitCode = exitCode,
+                pidPresent = pidPresent,
+                ageMs = System.currentTimeMillis() - startedAtMs,
+                timeoutMs = timeoutMs.toLong(),
+                cancelled = cancelled,
+            )
+        val timeoutExpired =
+            exitCode == null && !cancelled &&
+                (System.currentTimeMillis() - startedAtMs) > timeoutMs
         if (state == TermuxJobState.TIMEOUT) {
             // Stop any still-running command: the wrapper polls this marker
             // and kills its child. Next poll will report CANCELLED.
             val marker = File(dir, "cancelled")
             if (!marker.exists()) marker.writeText("timeout-expired\n")
         }
-        val fields = linkedMapOf<String, JsonValue>(
-            "jobId" to JsonString(jobId),
-            "state" to JsonString(state.name.lowercase()),
-            "timeoutExpired" to JsonBool(timeoutExpired),
-            "exitCode" to (exitCode?.let { JsonNumber(it.toString()) } ?: JsonNull),
-            "stdout" to JsonString(readTail(File(dir, "stdout"))),
-            "stderr" to JsonString(readTail(File(dir, "stderr"))),
-            "pidPresent" to JsonBool(pidPresent)
-        )
+        val fields =
+            linkedMapOf<String, JsonValue>(
+                "jobId" to JsonString(jobId),
+                "state" to JsonString(state.name.lowercase()),
+                "timeoutExpired" to JsonBool(timeoutExpired),
+                "exitCode" to (exitCode?.let { JsonNumber(it.toString()) } ?: JsonNull),
+                "stdout" to JsonString(readTail(File(dir, "stdout"))),
+                "stderr" to JsonString(readTail(File(dir, "stderr"))),
+                "pidPresent" to JsonBool(pidPresent),
+            )
         return JsonObject(fields)
     }
 
     fun cancel(jobId: String): JsonValue {
         val dir = jobDirOrThrow(jobId)
         File(dir, "cancelled").writeText("cancel-requested\n")
-        val pid = File(dir, "pid").let { f ->
-            if (f.exists()) f.readText().trim().toIntOrNull() else null
-        }
+        val pid =
+            File(dir, "pid").let { f ->
+                if (f.exists()) f.readText().trim().toIntOrNull() else null
+            }
         var killAttempted = false
         var killSucceeded = false
         if (pid != null) {
             killAttempted = true
-            killSucceeded = runCatching {
-                ProcessBuilder("sh", "-c", "kill $pid").redirectErrorStream(true).start()
-                    .waitFor() == 0
-            }.getOrDefault(false)
+            killSucceeded =
+                runCatching {
+                    ProcessBuilder("sh", "-c", "kill $pid").redirectErrorStream(true).start()
+                        .waitFor() == 0
+                }.getOrDefault(false)
         }
         return JsonObject(
             linkedMapOf<String, JsonValue>(
@@ -120,14 +128,15 @@ class TermuxJobManager(context: Context) {
                 "cancelRequested" to JsonBool(true),
                 "killAttempted" to JsonBool(killAttempted),
                 "killSucceeded" to JsonBool(killSucceeded),
-                "note" to JsonString(
-                    "The wrapper (Phase 2.2) signals the command's process " +
-                        "group: SIGTERM, ~2s grace, then SIGKILL — grandchildren " +
-                        "die with it unless the tree setsid's into a new " +
-                        "session. The direct kill above is best-effort only " +
-                        "(Termux runs as a different uid). Poll for state."
-                )
-            )
+                "note" to
+                    JsonString(
+                        "The wrapper (Phase 2.2) signals the command's process " +
+                            "group: SIGTERM, ~2s grace, then SIGKILL — grandchildren " +
+                            "die with it unless the tree setsid's into a new " +
+                            "session. The direct kill above is best-effort only " +
+                            "(Termux runs as a different uid). Poll for state.",
+                    ),
+            ),
         )
     }
 
@@ -138,9 +147,10 @@ class TermuxJobManager(context: Context) {
      */
     fun probeAvailableTools(waitBudgetMs: Long = 15_000): JsonValue {
         val started = start(buildTermuxProbeCommand(), timeoutMs = 60_000)
-        val jobId = (started as JsonObject).entries.getValue("jobId").let {
-            (it as JsonString).value
-        }
+        val jobId =
+            (started as JsonObject).entries.getValue("jobId").let {
+                (it as JsonString).value
+            }
         val deadline = System.currentTimeMillis() + waitBudgetMs
         var lastPoll: JsonValue = poll(jobId)
         while (System.currentTimeMillis() < deadline) {
@@ -157,16 +167,18 @@ class TermuxJobManager(context: Context) {
             linkedMapOf<String, JsonValue>(
                 "jobId" to JsonString(jobId),
                 "probeState" to JsonString(state),
-                "tools" to JsonObject(
-                    tools.entries.associate { (name, present) ->
-                        name to JsonBool(present)
-                    }
-                ),
-                "note" to JsonString(
-                    "Presence only. termux-usb additionally needs its device " +
-                        "permission granted inside Termux (termux-usb -l / -r)."
-                )
-            )
+                "tools" to
+                    JsonObject(
+                        tools.entries.associate { (name, present) ->
+                            name to JsonBool(present)
+                        },
+                    ),
+                "note" to
+                    JsonString(
+                        "Presence only. termux-usb additionally needs its device " +
+                            "permission granted inside Termux (termux-usb -l / -r).",
+                    ),
+            ),
         )
     }
 
@@ -177,28 +189,30 @@ class TermuxJobManager(context: Context) {
     fun cleanup(jobId: String): JsonValue {
         val dir = jobDirOrThrow(jobId)
         val (timeoutMs, startedAtMs) = readMeta(dir)
-        val exitCode = File(dir, "exitcode").let { f ->
-            if (f.exists()) f.readText().trim().toIntOrNull() else null
-        }
-        val state = deriveTermuxJobState(
-            exitCode = exitCode,
-            pidPresent = File(dir, "pid").exists(),
-            ageMs = System.currentTimeMillis() - startedAtMs,
-            timeoutMs = timeoutMs.toLong(),
-            cancelled = File(dir, "cancelled").exists()
-        )
+        val exitCode =
+            File(dir, "exitcode").let { f ->
+                if (f.exists()) f.readText().trim().toIntOrNull() else null
+            }
+        val state =
+            deriveTermuxJobState(
+                exitCode = exitCode,
+                pidPresent = File(dir, "pid").exists(),
+                ageMs = System.currentTimeMillis() - startedAtMs,
+                timeoutMs = timeoutMs.toLong(),
+                cancelled = File(dir, "cancelled").exists(),
+            )
         require(
             state == TermuxJobState.DONE ||
                 state == TermuxJobState.CANCELLED ||
-                state == TermuxJobState.TIMEOUT
+                state == TermuxJobState.TIMEOUT,
         ) { "job $jobId is ${state.name.lowercase()}; cleanup runs on finished jobs only" }
         val deleted = dir.deleteRecursively()
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "jobId" to JsonString(jobId),
                 "deleted" to JsonBool(deleted),
-                "state" to JsonString(state.name.lowercase())
-            )
+                "state" to JsonString(state.name.lowercase()),
+            ),
         )
     }
 
@@ -206,9 +220,10 @@ class TermuxJobManager(context: Context) {
     private fun pruneFinishedJobs() {
         val dirs = jobsRoot.listFiles()?.filter { it.isDirectory } ?: return
         if (dirs.size <= MAX_RETAINED_JOBS) return
-        val finished = dirs
-            .filter { File(it, "exitcode").exists() || File(it, "cancelled").exists() }
-            .sortedBy { it.lastModified() }
+        val finished =
+            dirs
+                .filter { File(it, "exitcode").exists() || File(it, "cancelled").exists() }
+                .sortedBy { it.lastModified() }
         var remaining = dirs.size
         for (dir in finished) {
             if (remaining <= MAX_RETAINED_JOBS) break
@@ -217,18 +232,19 @@ class TermuxJobManager(context: Context) {
     }
 
     private fun dispatchToTermux(shellCommand: String) {
-        val intent = Intent().apply {
-            component = ComponentName("com.termux", "com.termux.app.RunCommandService")
-            action = "com.termux.RUN_COMMAND"
-            putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
-            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", shellCommand))
-            putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-        }
+        val intent =
+            Intent().apply {
+                component = ComponentName("com.termux", "com.termux.app.RunCommandService")
+                action = "com.termux.RUN_COMMAND"
+                putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", shellCommand))
+                putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            }
         try {
             appContext.startService(intent)
         } catch (e: Exception) {
             throw IllegalArgumentException(
-                "could not dispatch to Termux (installed? initialized?): ${e.message}"
+                "could not dispatch to Termux (installed? initialized?): ${e.message}",
             )
         }
     }
@@ -254,11 +270,12 @@ class TermuxJobManager(context: Context) {
     private fun readTail(file: File): String {
         if (!file.exists()) return ""
         val bytes = file.readBytes()
-        val tail = if (bytes.size > OUTPUT_CAP_BYTES) {
-            bytes.copyOfRange(bytes.size - OUTPUT_CAP_BYTES, bytes.size)
-        } else {
-            bytes
-        }
+        val tail =
+            if (bytes.size > OUTPUT_CAP_BYTES) {
+                bytes.copyOfRange(bytes.size - OUTPUT_CAP_BYTES, bytes.size)
+            } else {
+                bytes
+            }
         return String(tail, Charsets.UTF_8)
     }
 

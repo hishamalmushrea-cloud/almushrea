@@ -23,24 +23,30 @@ import com.almushrea.selfdev.json.toPlainString
  * guest proxy can surface both uniformly.
  */
 interface EnvExecutor {
-    fun execute(tool: String, args: Map<String, JsonValue>): JsonValue
+    fun execute(
+        tool: String,
+        args: Map<String, JsonValue>,
+    ): JsonValue
 }
 
 class EnvRouter(
     private val executor: EnvExecutor,
     private val isMasterEnabled: () -> Boolean,
     private val isCapabilityEnabled: (EnvCapability) -> Boolean,
-    private val audit: (event: String, detail: String) -> Unit = { _, _ -> }
+    private val audit: (event: String, detail: String) -> Unit = { _, _ -> },
 ) {
-
-    fun handle(tool: String, args: Map<String, JsonValue>): JsonValue {
-        val def = envToolByName(tool)
-            ?: return errorJson("unknown tool: $tool")
+    fun handle(
+        tool: String,
+        args: Map<String, JsonValue>,
+    ): JsonValue {
+        val def =
+            envToolByName(tool)
+                ?: return errorJson("unknown tool: $tool")
         if (!isMasterEnabled()) {
             audit("env.refused.disabled", tool)
             return errorJson(
                 "External Environment bridge is off. Enable it in AndCode → " +
-                    "External Access, then retry."
+                    "External Access, then retry.",
             )
         }
         if (def.dangerous && !isDangerAcknowledged(args)) {
@@ -49,14 +55,14 @@ class EnvRouter(
                 "Tool $tool is flagged dangerous (it mutates state on another " +
                     "system). Retry with acknowledgeDangerous=true to confirm " +
                     "this is intended. This is an agent-side acknowledgement, " +
-                    "not a user confirmation prompt."
+                    "not a user confirmation prompt.",
             )
         }
         if (!isCapabilityEnabled(def.capability)) {
             audit("env.refused.capability", "$tool (${def.capability.displayName} capability off)")
             return errorJson(
                 "${def.capability.displayName} access is disabled. Enable it in " +
-                    "AndCode → External Access → ${def.capability.displayName}."
+                    "AndCode → External Access → ${def.capability.displayName}.",
             )
         }
         return try {
@@ -70,18 +76,34 @@ class EnvRouter(
         }
     }
 
-    private fun isDangerAcknowledged(args: Map<String, JsonValue>): Boolean =
-        (args["acknowledgeDangerous"] as? JsonBool)?.value == true
+    private fun isDangerAcknowledged(args: Map<String, JsonValue>): Boolean = (args["acknowledgeDangerous"] as? JsonBool)?.value == true
 
     /** One-line human-readable summary of a call, used for the audit log. */
-    fun summarize(tool: String, args: Map<String, JsonValue>): String {
-        val interesting = listOf(
-            "endpoint", "host", "port", "command", "path", "localPath", "remotePath",
-            "mac", "package", "user", "ports", "type", "x", "y"
-        )
-        val parts = interesting.mapNotNull { key ->
-            args[key]?.let { key to it.toPlainString() }
-        }.filter { (_, v) -> v.isNotBlank() && v != "\"\"" }
+    fun summarize(
+        tool: String,
+        args: Map<String, JsonValue>,
+    ): String {
+        val interesting =
+            listOf(
+                "endpoint",
+                "host",
+                "port",
+                "command",
+                "path",
+                "localPath",
+                "remotePath",
+                "mac",
+                "package",
+                "user",
+                "ports",
+                "type",
+                "x",
+                "y",
+            )
+        val parts =
+            interesting.mapNotNull { key ->
+                args[key]?.let { key to it.toPlainString() }
+            }.filter { (_, v) -> v.isNotBlank() && v != "\"\"" }
         val body = parts.joinToString(" ") { (k, v) -> "$k=$v" }
         val text = if (body.isBlank()) tool else "$tool $body"
         return if (text.length > 220) text.take(220) + "…" else text
@@ -91,16 +113,22 @@ class EnvRouter(
         JsonObject(
             mapOf(
                 "ok" to JsonBool(false),
-                "error" to JsonString(message)
-            )
+                "error" to JsonString(message),
+            ),
         )
 }
 
 /** Convenience accessor used by executors to pull a required string argument. */
-fun envRequired(args: Map<String, JsonValue>, key: String): String =
+fun envRequired(
+    args: Map<String, JsonValue>,
+    key: String,
+): String =
     args.str(key)?.takeIf { it.isNotBlank() }
         ?: throw IllegalArgumentException("$key is required")
 
 /** Optional string argument with a default. */
-fun envOptional(args: Map<String, JsonValue>, key: String, default: String = ""): String =
-    args.str(key) ?: default
+fun envOptional(
+    args: Map<String, JsonValue>,
+    key: String,
+    default: String = "",
+): String = args.str(key) ?: default

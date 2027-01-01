@@ -22,48 +22,61 @@ interface ByteTransport {
     fun write(data: ByteArray)
 
     /** Returns up to [maxBytes] bytes; empty if nothing arrived within [timeoutMs]. */
-    fun read(maxBytes: Int, timeoutMs: Int): ByteArray
+    fun read(
+        maxBytes: Int,
+        timeoutMs: Int,
+    ): ByteArray
 }
 
 class FlipperRpcException(
     message: String,
     /** Flipper CommandStatus code when the device reported one, else null. */
-    val statusCode: Int? = null
+    val statusCode: Int? = null,
 ) : IllegalArgumentException(message)
 
 data class FlipperStorageEntry(
     val isDirectory: Boolean,
     val name: String,
     val size: Long,
-    val md5sum: String?
+    val md5sum: String?,
 )
 
 class FlipperRpcSession(
     private val transport: ByteTransport,
-    private var nextCommandId: Int = 1
+    private var nextCommandId: Int = 1,
 ) {
     private val decoder = DelimitedFrameDecoder()
 
     /** System ping: device echoes [data] back in PingResponse. Returns echoed bytes. */
-    fun ping(data: ByteArray = byteArrayOf(0x2A), timeoutMs: Long = 5_000): ByteArray {
+    fun ping(
+        data: ByteArray = byteArrayOf(0x2A),
+        timeoutMs: Long = 5_000,
+    ): ByteArray {
         val request = ProtoWire.bytesField(1, data)
-        val responses = call(
-            FlipperProto.CONTENT_SYSTEM_PING_REQUEST, request, timeoutMs
-        )
-        val main = responses.firstOrNull {
-            it.contentField == FlipperProto.CONTENT_SYSTEM_PING_RESPONSE
-        } ?: throw FlipperRpcException("flipper ping: no ping response received")
+        val responses =
+            call(
+                FlipperProto.CONTENT_SYSTEM_PING_REQUEST,
+                request,
+                timeoutMs,
+            )
+        val main =
+            responses.firstOrNull {
+                it.contentField == FlipperProto.CONTENT_SYSTEM_PING_RESPONSE
+            } ?: throw FlipperRpcException("flipper ping: no ping response received")
         return parseBytesField(main.content, 1)
     }
 
     fun protobufVersion(timeoutMs: Long = 5_000): Pair<Int, Int> {
-        val responses = call(
-            FlipperProto.CONTENT_SYSTEM_PROTOBUF_VERSION_REQUEST,
-            ByteArray(0), timeoutMs
-        )
-        val main = responses.firstOrNull {
-            it.contentField == FlipperProto.CONTENT_SYSTEM_PROTOBUF_VERSION_RESPONSE
-        } ?: throw FlipperRpcException("flipper protobuf version: no response received")
+        val responses =
+            call(
+                FlipperProto.CONTENT_SYSTEM_PROTOBUF_VERSION_REQUEST,
+                ByteArray(0),
+                timeoutMs,
+            )
+        val main =
+            responses.firstOrNull {
+                it.contentField == FlipperProto.CONTENT_SYSTEM_PROTOBUF_VERSION_RESPONSE
+            } ?: throw FlipperRpcException("flipper protobuf version: no response received")
         var major = 0
         var minor = 0
         val reader = ProtoReader(main.content)
@@ -80,10 +93,12 @@ class FlipperRpcSession(
 
     /** Streamed key/value pairs until has_next=false. Later keys overwrite. */
     fun deviceInfo(timeoutMs: Long = 10_000): Map<String, String> {
-        val responses = call(
-            FlipperProto.CONTENT_SYSTEM_DEVICE_INFO_REQUEST,
-            ByteArray(0), timeoutMs
-        )
+        val responses =
+            call(
+                FlipperProto.CONTENT_SYSTEM_DEVICE_INFO_REQUEST,
+                ByteArray(0),
+                timeoutMs,
+            )
         val result = linkedMapOf<String, String>()
         for (main in responses) {
             if (main.contentField != FlipperProto.CONTENT_SYSTEM_DEVICE_INFO_RESPONSE) {
@@ -106,14 +121,21 @@ class FlipperRpcSession(
     }
 
     /** Returns (totalSpace, freeSpace) for [path] ("/ext" or "/int"). */
-    fun storageInfo(path: String, timeoutMs: Long = 5_000): Pair<Long, Long> {
+    fun storageInfo(
+        path: String,
+        timeoutMs: Long = 5_000,
+    ): Pair<Long, Long> {
         val request = ProtoWire.stringField(1, path)
-        val responses = call(
-            FlipperProto.CONTENT_STORAGE_INFO_REQUEST, request, timeoutMs
-        )
-        val main = responses.firstOrNull {
-            it.contentField == FlipperProto.CONTENT_STORAGE_INFO_RESPONSE
-        } ?: throw FlipperRpcException("flipper storage info: no response received")
+        val responses =
+            call(
+                FlipperProto.CONTENT_STORAGE_INFO_REQUEST,
+                request,
+                timeoutMs,
+            )
+        val main =
+            responses.firstOrNull {
+                it.contentField == FlipperProto.CONTENT_STORAGE_INFO_RESPONSE
+            } ?: throw FlipperRpcException("flipper storage info: no response received")
         var total = 0L
         var free = 0L
         val reader = ProtoReader(main.content)
@@ -129,11 +151,17 @@ class FlipperRpcSession(
     }
 
     /** Streamed directory listing until has_next=false. */
-    fun storageList(path: String, timeoutMs: Long = 10_000): List<FlipperStorageEntry> {
+    fun storageList(
+        path: String,
+        timeoutMs: Long = 10_000,
+    ): List<FlipperStorageEntry> {
         val request = ProtoWire.stringField(1, path)
-        val responses = call(
-            FlipperProto.CONTENT_STORAGE_LIST_REQUEST, request, timeoutMs
-        )
+        val responses =
+            call(
+                FlipperProto.CONTENT_STORAGE_LIST_REQUEST,
+                request,
+                timeoutMs,
+            )
         val entries = mutableListOf<FlipperStorageEntry>()
         for (main in responses) {
             if (main.contentField != FlipperProto.CONTENT_STORAGE_LIST_RESPONSE) continue
@@ -150,14 +178,21 @@ class FlipperRpcSession(
         return entries
     }
 
-    fun storageStat(path: String, timeoutMs: Long = 5_000): FlipperStorageEntry {
+    fun storageStat(
+        path: String,
+        timeoutMs: Long = 5_000,
+    ): FlipperStorageEntry {
         val request = ProtoWire.stringField(1, path)
-        val responses = call(
-            FlipperProto.CONTENT_STORAGE_STAT_REQUEST, request, timeoutMs
-        )
-        val main = responses.firstOrNull {
-            it.contentField == FlipperProto.CONTENT_STORAGE_STAT_RESPONSE
-        } ?: throw FlipperRpcException("flipper storage stat: no response received")
+        val responses =
+            call(
+                FlipperProto.CONTENT_STORAGE_STAT_REQUEST,
+                request,
+                timeoutMs,
+            )
+        val main =
+            responses.firstOrNull {
+                it.contentField == FlipperProto.CONTENT_STORAGE_STAT_RESPONSE
+            } ?: throw FlipperRpcException("flipper storage stat: no response received")
         val reader = ProtoReader(main.content)
         while (!reader.exhausted) {
             val (field, wire) = reader.readTag()
@@ -177,7 +212,7 @@ class FlipperRpcSession(
     fun storageRead(
         path: String,
         timeoutMs: Long = 30_000,
-        sink: (ByteArray) -> Unit
+        sink: (ByteArray) -> Unit,
     ): Long {
         val request = ProtoWire.stringField(1, path)
         var total = 0L
@@ -219,7 +254,7 @@ class FlipperRpcSession(
         contentField: Int,
         content: ByteArray,
         timeoutMs: Long,
-        onMessage: (FlipperMain) -> Unit = {}
+        onMessage: (FlipperMain) -> Unit = {},
     ): List<FlipperMain> {
         val commandId = nextCommandId
         nextCommandId = if (nextCommandId == Int.MAX_VALUE) 1 else nextCommandId + 1
@@ -234,22 +269,24 @@ class FlipperRpcSession(
             if (remaining <= 0) {
                 throw FlipperRpcException(
                     "flipper RPC timeout after ${timeoutMs}ms awaiting command " +
-                        "$commandId (field $contentField)"
+                        "$commandId (field $contentField)",
                 )
             }
             val chunk = transport.read(8192, remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             if (chunk.isEmpty()) continue
-            val frames = try {
-                decoder.feed(chunk)
-            } catch (e: IllegalArgumentException) {
-                throw FlipperRpcException("flipper framing error: ${e.message}")
-            }
-            for (frame in frames) {
-                val main = try {
-                    FlipperProto.decodeMain(frame)
+            val frames =
+                try {
+                    decoder.feed(chunk)
                 } catch (e: IllegalArgumentException) {
-                    throw FlipperRpcException("flipper protobuf decode error: ${e.message}")
+                    throw FlipperRpcException("flipper framing error: ${e.message}")
                 }
+            for (frame in frames) {
+                val main =
+                    try {
+                        FlipperProto.decodeMain(frame)
+                    } catch (e: IllegalArgumentException) {
+                        throw FlipperRpcException("flipper protobuf decode error: ${e.message}")
+                    }
                 if (main.commandId != commandId) continue // unsolicited; ignore
                 main.commandStatus?.let { lastStatus = it }
                 collected += main
@@ -262,14 +299,17 @@ class FlipperRpcSession(
                 throw FlipperRpcException(
                     "flipper command $commandId failed: " +
                         "${FlipperProto.statusName(status)} ($status)",
-                    statusCode = status
+                    statusCode = status,
                 )
             }
         }
         return collected
     }
 
-    private fun parseBytesField(message: ByteArray, field: Int): ByteArray {
+    private fun parseBytesField(
+        message: ByteArray,
+        field: Int,
+    ): ByteArray {
         val reader = ProtoReader(message)
         while (!reader.exhausted) {
             val (f, wire) = reader.readTag()
@@ -279,8 +319,7 @@ class FlipperRpcSession(
         return ByteArray(0)
     }
 
-    private fun parseFileData(fileMessage: ByteArray): ByteArray =
-        parseBytesField(fileMessage, 4)
+    private fun parseFileData(fileMessage: ByteArray): ByteArray = parseBytesField(fileMessage, 4)
 
     private fun parseStorageFile(fileMessage: ByteArray): FlipperStorageEntry {
         var isDir = false

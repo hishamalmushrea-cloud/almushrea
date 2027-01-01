@@ -102,15 +102,6 @@ import com.yugahashimoto.andcode.feature.androidcontrol.rememberAndroidControlSt
 import com.yugahashimoto.andcode.feature.androidcontrol.shouldShowAndroidControlSetup
 import com.yugahashimoto.andcode.feature.archive.ArchiveScreen
 import com.yugahashimoto.andcode.feature.archive.ArchiveViewModel
-import com.yugahashimoto.andcode.feature.externalenv.ExternalEnvScreen
-import com.yugahashimoto.andcode.feature.usb.UsbHubScreen
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevCallbacks
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevFeatureCallbacks
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevNavigationCallbacks
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevScreen
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevStudioCallbacks
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevToggleCallbacks
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevViewModel
 import com.yugahashimoto.andcode.feature.archive.listArchivedChats
 import com.yugahashimoto.andcode.feature.assistant.SpeechPermissions
 import com.yugahashimoto.andcode.feature.assistant.SpeechRecognizerManager
@@ -136,6 +127,7 @@ import com.yugahashimoto.andcode.feature.chat.agentBrowserPreviewTarget
 import com.yugahashimoto.andcode.feature.chat.loopbackPreviewTargets
 import com.yugahashimoto.andcode.feature.chat.runningSessionPreviewTargets
 import com.yugahashimoto.andcode.feature.chat.runtimeModelCatalogue
+import com.yugahashimoto.andcode.feature.externalenv.ExternalEnvScreen
 import com.yugahashimoto.andcode.feature.inbox.InboxScreen
 import com.yugahashimoto.andcode.feature.inbox.InboxViewModel
 import com.yugahashimoto.andcode.feature.onboarding.AndroidSetupScreen
@@ -146,6 +138,13 @@ import com.yugahashimoto.andcode.feature.schedule.ScheduleRunsScreen
 import com.yugahashimoto.andcode.feature.schedule.ScheduleViewModel
 import com.yugahashimoto.andcode.feature.search.MessageSearchScreen
 import com.yugahashimoto.andcode.feature.search.MessageSearchViewModel
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevFeatureCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevNavigationCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevScreen
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevStudioCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevToggleCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevViewModel
 import com.yugahashimoto.andcode.feature.settings.AndroidControlSetupSheet
 import com.yugahashimoto.andcode.feature.settings.CodexSignInActions
 import com.yugahashimoto.andcode.feature.settings.CodexSignInViewModel
@@ -154,6 +153,7 @@ import com.yugahashimoto.andcode.feature.settings.GitHubRepo
 import com.yugahashimoto.andcode.feature.settings.SettingsViewModel
 import com.yugahashimoto.andcode.feature.usage.UsageScreen
 import com.yugahashimoto.andcode.feature.usage.UsageViewModel
+import com.yugahashimoto.andcode.feature.usb.UsbHubScreen
 import com.yugahashimoto.andcode.feature.wakeword.WakeWordService
 import com.yugahashimoto.andcode.feature.wakeword.WakeWordSettingsPolicy
 import com.yugahashimoto.andcode.feature.workspace.WorkspaceViewModel
@@ -174,10 +174,8 @@ import com.yugahashimoto.andcode.ui.navigation.ClaudeSettingsActions
 import com.yugahashimoto.andcode.ui.navigation.DRAWER_ROOT_ROUTES
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ANDROID_SETUP
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ARCHIVE
-import com.yugahashimoto.andcode.ui.navigation.ROUTE_EXTERNAL_ENV
-import com.yugahashimoto.andcode.ui.navigation.ROUTE_USB_HUB
-import com.yugahashimoto.andcode.ui.navigation.ROUTE_SELFDEV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_CHAT
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_EXTERNAL_ENV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_GUEST_BROWSER
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_INBOX
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ONBOARDING
@@ -185,11 +183,13 @@ import com.yugahashimoto.andcode.ui.navigation.ROUTE_REMOTE_CONNECTION
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SCHEDULES
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SCHEDULE_EDIT
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SEARCH
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_SELFDEV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SETTINGS
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SETTINGS_AGENT_CODEX
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SETTINGS_PROVIDERS
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_SETTINGS_VOICE
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_USAGE
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_USB_HUB
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_WORKSPACES
 import com.yugahashimoto.andcode.ui.navigation.SCHEDULE_DETAIL_ROUTE_PATTERN
 import com.yugahashimoto.andcode.ui.navigation.SCHEDULE_EDIT_ARG_ID
@@ -2415,29 +2415,34 @@ fun AndCodeApp(
                             SelfDevScreen(
                                 state = selfDevState,
                                 runtimeFor = app.selfDevStore::runtimeFor,
-                                callbacks = SelfDevCallbacks(
-                                    navigation = SelfDevNavigationCallbacks(
-                                        onBack = { navController.popBackStack() },
-                                        onOpenFeature = selfDevViewModel::select,
-                                        onFeatureChanged = selfDevViewModel::onFeatureChanged,
+                                callbacks =
+                                    SelfDevCallbacks(
+                                        navigation =
+                                            SelfDevNavigationCallbacks(
+                                                onBack = { navController.popBackStack() },
+                                                onOpenFeature = selfDevViewModel::select,
+                                                onFeatureChanged = selfDevViewModel::onFeatureChanged,
+                                            ),
+                                        studio =
+                                            SelfDevStudioCallbacks(
+                                                onRequestChange = selfDevViewModel::setRequest,
+                                                onGeneratePlan = selfDevViewModel::generatePlan,
+                                                onExecute = selfDevViewModel::executeRequest,
+                                                onActivateExecuted = selfDevViewModel::activateExecuted,
+                                                onPrepareSource = selfDevViewModel::prepareSource,
+                                            ),
+                                        featureActions =
+                                            SelfDevFeatureCallbacks(
+                                                onActivate = selfDevViewModel::activate,
+                                                onRollback = selfDevViewModel::rollback,
+                                                onDisable = selfDevViewModel::disable,
+                                            ),
+                                        toggles =
+                                            SelfDevToggleCallbacks(
+                                                onToggleTools = selfDevViewModel::setToolsEnabled,
+                                                onToggleUnrestricted = selfDevViewModel::setUnrestrictedEnabled,
+                                            ),
                                     ),
-                                    studio = SelfDevStudioCallbacks(
-                                        onRequestChange = selfDevViewModel::setRequest,
-                                        onGeneratePlan = selfDevViewModel::generatePlan,
-                                        onExecute = selfDevViewModel::executeRequest,
-                                        onActivateExecuted = selfDevViewModel::activateExecuted,
-                                        onPrepareSource = selfDevViewModel::prepareSource,
-                                    ),
-                                    featureActions = SelfDevFeatureCallbacks(
-                                        onActivate = selfDevViewModel::activate,
-                                        onRollback = selfDevViewModel::rollback,
-                                        onDisable = selfDevViewModel::disable,
-                                    ),
-                                    toggles = SelfDevToggleCallbacks(
-                                        onToggleTools = selfDevViewModel::setToolsEnabled,
-                                        onToggleUnrestricted = selfDevViewModel::setUnrestrictedEnabled,
-                                    ),
-                                ),
                             )
                         }
 

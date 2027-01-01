@@ -26,7 +26,7 @@ data class VersionRecord(
     val versionRaw: String,
     val checksum: String,
     var state: FeatureState,
-    var validationErrors: List<String> = emptyList()
+    var validationErrors: List<String> = emptyList(),
 )
 
 data class FeatureRecord(
@@ -34,14 +34,14 @@ data class FeatureRecord(
     val versions: MutableMap<String, VersionRecord> = mutableMapOf(),
     var activeVersion: String? = null,
     /** Stack of previously active versions (most recent last) used by rollback. */
-    val history: MutableList<String> = mutableListOf()
+    val history: MutableList<String> = mutableListOf(),
 ) {
-    fun sortedVersions(): List<VersionRecord> =
-        versions.values.sortedByDescending { it.version }
+    fun sortedVersions(): List<VersionRecord> = versions.values.sortedByDescending { it.version }
 }
 
 sealed interface OpOutcome {
     data class Ok(val message: String = "") : OpOutcome
+
     data class Failed(val reason: String) : OpOutcome
 }
 
@@ -50,7 +50,7 @@ data class InstallOutcome(
     val pkg: FeaturePackage? = null,
     val report: ValidationReport? = null,
     val reason: String = "",
-    val alreadyInstalled: Boolean = false
+    val alreadyInstalled: Boolean = false,
 )
 
 /**
@@ -73,7 +73,7 @@ data class InstallOutcome(
 class FeatureRegistry(
     val root: File,
     val audit: AuditLog = AuditLog(File(root, "audit.log")),
-    private val coreVersion: Semver = Semver.parse(CoreInfo.CORE_API_VERSION)!!
+    private val coreVersion: Semver = Semver.parse(CoreInfo.CORE_API_VERSION)!!,
 ) {
     private val packagesDir = File(root, "packages")
     private val stagingDir = File(root, "staging")
@@ -84,7 +84,10 @@ class FeatureRegistry(
     private var indexLoaded = false
 
     init {
-        root.mkdirs(); packagesDir.mkdirs(); stagingDir.mkdirs(); stateDir.mkdirs()
+        root.mkdirs()
+        packagesDir.mkdirs()
+        stagingDir.mkdirs()
+        stateDir.mkdirs()
         loadOrRebuildIndex()
     }
 
@@ -96,13 +99,17 @@ class FeatureRegistry(
      * Re-installing the same id+version with different content is a version conflict.
      */
     @Synchronized
-    fun installFromJson(jsonText: String, actor: String = "user"): InstallOutcome {
-        val parsed = try {
-            MiniJson.parse(jsonText).asObjectOrNull()
-                ?: return reject(null, null, "manifest is not a JSON object", actor)
-        } catch (e: Exception) {
-            return reject(null, null, "JSON parse error: ${e.message}", actor)
-        }
+    fun installFromJson(
+        jsonText: String,
+        actor: String = "user",
+    ): InstallOutcome {
+        val parsed =
+            try {
+                MiniJson.parse(jsonText).asObjectOrNull()
+                    ?: return reject(null, null, "manifest is not a JSON object", actor)
+            } catch (e: Exception) {
+                return reject(null, null, "JSON parse error: ${e.message}", actor)
+            }
         val parseResult = parseManifest(parsed)
         val pkg = parseResult.pkg
         if (pkg == null) {
@@ -116,7 +123,9 @@ class FeatureRegistry(
                 audit.append(actor, "feature.install.dedup", "${pkg.id}@${pkg.versionRaw} already installed with identical checksum")
                 return InstallOutcome(ok = true, pkg = pkg, alreadyInstalled = true)
             }
-            val reason = "version conflict: ${pkg.id}@${pkg.versionRaw} already exists with checksum ${existing.checksum.take(12)}..., incoming ${incomingChecksum.take(12)}..."
+            val reason = "version conflict: ${pkg.id}@${pkg.versionRaw} already exists with checksum ${existing.checksum.take(
+                12,
+            )}..., incoming ${incomingChecksum.take(12)}..."
             audit.append(actor, "feature.install.conflict", reason)
             return InstallOutcome(ok = false, pkg = pkg, reason = reason)
         }
@@ -142,7 +151,11 @@ class FeatureRegistry(
             stagedFile.copyTo(destFile, overwrite = true)
             stagingPkgDir.deleteRecursively()
             storeVersion(pkg, parsed, FeatureState.VALIDATED, emptyList())
-            audit.append(actor, "feature.install.validated", "${pkg.id}@${pkg.versionRaw} checksum=${pkg.checksum?.take(12)}... permissions=${pkg.permissions.joinToString(",")}")
+            audit.append(
+                actor,
+                "feature.install.validated",
+                "${pkg.id}@${pkg.versionRaw} checksum=${pkg.checksum?.take(12)}... permissions=${pkg.permissions.joinToString(",")}",
+            )
             InstallOutcome(ok = true, pkg = pkg, report = report)
         } else {
             storeVersion(pkg, parsed, FeatureState.REJECTED, report.errors)
@@ -161,12 +174,13 @@ class FeatureRegistry(
         id: String,
         version: String? = null,
         actor: String = "user",
-        approvedPermissions: Set<String>? = null
+        approvedPermissions: Set<String>? = null,
     ): OpOutcome {
         val record = records[id] ?: return fail("unknown feature '$id'")
-        val targetRaw = version ?: record.sortedVersions()
-            .firstOrNull { it.state == FeatureState.VALIDATED || it.state == FeatureState.RETIRED || it.state == FeatureState.DISABLED }
-            ?.versionRaw ?: return fail("no activatable version of '$id'")
+        val targetRaw =
+            version ?: record.sortedVersions()
+                .firstOrNull { it.state == FeatureState.VALIDATED || it.state == FeatureState.RETIRED || it.state == FeatureState.DISABLED }
+                ?.versionRaw ?: return fail("no activatable version of '$id'")
         val verRec = record.versions[targetRaw] ?: return fail("unknown version '$targetRaw' of '$id'")
         if (verRec.state == FeatureState.REJECTED || verRec.state == FeatureState.QUARANTINED) {
             return fail("version ${verRec.versionRaw} is ${verRec.state} and cannot be activated")
@@ -185,7 +199,11 @@ class FeatureRegistry(
         if (approvedPermissions != null) {
             val escalated = pkg.permissions - approvedPermissions
             if (escalated.isNotEmpty()) {
-                audit.append(actor, "feature.activation.denied", "$id@$targetRaw requests unapproved permissions: ${escalated.joinToString(",")}")
+                audit.append(
+                    actor,
+                    "feature.activation.denied",
+                    "$id@$targetRaw requests unapproved permissions: ${escalated.joinToString(",")}",
+                )
                 return fail("$id@$targetRaw requests unapproved permissions: ${escalated.joinToString(", ")}")
             }
         }
@@ -205,7 +223,10 @@ class FeatureRegistry(
 
     /** Rolls back to the most recently retired version, integrity-checked from disk. */
     @Synchronized
-    fun rollback(id: String, actor: String = "user"): OpOutcome {
+    fun rollback(
+        id: String,
+        actor: String = "user",
+    ): OpOutcome {
         val record = records[id] ?: return fail("unknown feature '$id'")
         while (record.history.isNotEmpty()) {
             val prevRaw = record.history.removeAt(record.history.lastIndex)
@@ -230,7 +251,10 @@ class FeatureRegistry(
     }
 
     @Synchronized
-    fun disable(id: String, actor: String = "user"): OpOutcome {
+    fun disable(
+        id: String,
+        actor: String = "user",
+    ): OpOutcome {
         val record = records[id] ?: return fail("unknown feature '$id'")
         record.activeVersion?.let { active ->
             record.versions[active]?.state = FeatureState.DISABLED
@@ -243,7 +267,10 @@ class FeatureRegistry(
     }
 
     @Synchronized
-    fun quarantine(id: String, actor: String = "runtime"): OpOutcome {
+    fun quarantine(
+        id: String,
+        actor: String = "runtime",
+    ): OpOutcome {
         val record = records[id] ?: return fail("unknown feature '$id'")
         record.activeVersion?.let { active ->
             record.versions[active]?.state = FeatureState.QUARANTINED
@@ -265,14 +292,18 @@ class FeatureRegistry(
     fun activeVersionOf(id: String): String? = records[id]?.activeVersion
 
     /** Loads and integrity-verifies an installed version from disk. Null pkg => failure reason. */
-    fun loadAndVerify(id: String, versionRaw: String): Pair<FeaturePackage?, String> {
+    fun loadAndVerify(
+        id: String,
+        versionRaw: String,
+    ): Pair<FeaturePackage?, String> {
         val file = File(packagesDir, "$id/$versionRaw/feature.json")
         if (!file.exists()) return null to "package file missing: ${file.path}"
-        val obj = try {
-            MiniJson.parse(file.readText(Charsets.UTF_8)).asObjectOrNull()
-        } catch (e: Exception) {
-            return null to "stored manifest is unparsable: ${e.message}"
-        }
+        val obj =
+            try {
+                MiniJson.parse(file.readText(Charsets.UTF_8)).asObjectOrNull()
+            } catch (e: Exception) {
+                return null to "stored manifest is unparsable: ${e.message}"
+            }
         if (obj == null) return null to "stored manifest is not an object"
         val pkg = parseManifest(obj).pkg ?: return null to "stored manifest no longer parses"
         if (!Integrity.verify(pkg)) return null to "sha256 checksum mismatch (file was modified after install)"
@@ -306,17 +337,29 @@ class FeatureRegistry(
         return out
     }
 
-    fun stateFileFor(id: String, versionRaw: String): File =
-        File(stateDir, "$id-$versionRaw.state.json")
+    fun stateFileFor(
+        id: String,
+        versionRaw: String,
+    ): File = File(stateDir, "$id-$versionRaw.state.json")
 
     private fun fail(reason: String): OpOutcome.Failed = OpOutcome.Failed(reason)
 
-    private fun reject(id: String?, version: String?, reason: String, actor: String): InstallOutcome {
+    private fun reject(
+        id: String?,
+        version: String?,
+        reason: String,
+        actor: String,
+    ): InstallOutcome {
         audit.append(actor, "feature.install.rejected", "${id ?: "?"}@${version ?: "?"}: $reason")
         return InstallOutcome(ok = false, reason = reason)
     }
 
-    private fun storeVersion(pkg: FeaturePackage, rawObj: Map<String, JsonValue>, state: FeatureState, errors: List<String>) {
+    private fun storeVersion(
+        pkg: FeaturePackage,
+        rawObj: Map<String, JsonValue>,
+        state: FeatureState,
+        errors: List<String>,
+    ) {
         val destDir = File(packagesDir, "${pkg.id}/${pkg.versionRaw}")
         destDir.mkdirs()
         // Persist the manifest even when REJECTED so the studio UI can show what was submitted.
@@ -325,11 +368,14 @@ class FeatureRegistry(
             destFile.writeText(MiniJson.stringify(JsonObject(rawObj), pretty = true), Charsets.UTF_8)
         }
         val record = records.getOrPut(pkg.id) { FeatureRecord(pkg.id) }
-        record.versions[pkg.versionRaw] = VersionRecord(
-            version = pkg.version, versionRaw = pkg.versionRaw,
-            checksum = pkg.checksum ?: Integrity.manifestChecksum(rawObj),
-            state = state, validationErrors = errors
-        )
+        record.versions[pkg.versionRaw] =
+            VersionRecord(
+                version = pkg.version,
+                versionRaw = pkg.versionRaw,
+                checksum = pkg.checksum ?: Integrity.manifestChecksum(rawObj),
+                state = state,
+                validationErrors = errors,
+            )
         saveIndex()
     }
 
@@ -362,7 +408,11 @@ class FeatureRegistry(
             } catch (e: Exception) {
                 val backup = File(root, "index.corrupt-${System.currentTimeMillis()}.json")
                 indexFile.copyTo(backup, overwrite = true)
-                audit.append("boot", "registry.index.corrupt", "index.json unreadable (${e.message}); backed up to ${backup.name}, rebuilding from packages/")
+                audit.append(
+                    "boot",
+                    "registry.index.corrupt",
+                    "index.json unreadable (${e.message}); backed up to ${backup.name}, rebuilding from packages/",
+                )
                 records.clear()
             }
         }
@@ -377,10 +427,13 @@ class FeatureRegistry(
             idDir.listFiles()?.filter { it.isDirectory }?.forEach { verDir ->
                 val (pkg, _) = loadAndVerify(id, verDir.name)
                 if (pkg != null) {
-                    rec.versions[verDir.name] = VersionRecord(
-                        pkg.version, verDir.name, pkg.checksum ?: "",
-                        FeatureState.VALIDATED
-                    )
+                    rec.versions[verDir.name] =
+                        VersionRecord(
+                            pkg.version,
+                            verDir.name,
+                            pkg.checksum ?: "",
+                            FeatureState.VALIDATED,
+                        )
                 }
             }
             if (rec.versions.isNotEmpty()) records[id] = rec
@@ -391,29 +444,35 @@ class FeatureRegistry(
 
     @Synchronized
     fun saveIndex() {
-        val feats = JsonObject(records.mapValues { (_, rec) ->
+        val feats =
             JsonObject(
-                linkedMapOf(
-                    "active" to (rec.activeVersion?.let { JsonString(it) } ?: com.almushrea.selfdev.json.JsonNull),
-                    "history" to JsonArray(rec.history.map { JsonString(it) }),
-                    "versions" to JsonObject(rec.versions.mapValues { (_, v) ->
-                        JsonObject(
-                            linkedMapOf(
-                                "state" to JsonString(v.state.name),
-                                "checksum" to JsonString(v.checksum),
-                                "errors" to JsonArray(v.validationErrors.map { JsonString(it) })
-                            )
-                        )
-                    })
-                )
+                records.mapValues { (_, rec) ->
+                    JsonObject(
+                        linkedMapOf(
+                            "active" to (rec.activeVersion?.let { JsonString(it) } ?: com.almushrea.selfdev.json.JsonNull),
+                            "history" to JsonArray(rec.history.map { JsonString(it) }),
+                            "versions" to
+                                JsonObject(
+                                    rec.versions.mapValues { (_, v) ->
+                                        JsonObject(
+                                            linkedMapOf(
+                                                "state" to JsonString(v.state.name),
+                                                "checksum" to JsonString(v.checksum),
+                                                "errors" to JsonArray(v.validationErrors.map { JsonString(it) }),
+                                            ),
+                                        )
+                                    },
+                                ),
+                        ),
+                    )
+                },
             )
-        })
         root.mkdirs()
         val tmp = File(root, "index.json.tmp")
         tmp.writeText(MiniJson.stringify(JsonObject(mapOf("features" to feats)), pretty = true), Charsets.UTF_8)
         if (!tmp.renameTo(indexFile)) {
-            tmp.copyTo(indexFile, overwrite = true); tmp.delete()
+            tmp.copyTo(indexFile, overwrite = true)
+            tmp.delete()
         }
     }
-
 }

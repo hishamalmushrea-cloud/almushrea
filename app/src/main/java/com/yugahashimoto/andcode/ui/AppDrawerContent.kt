@@ -17,10 +17,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cable
-import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -52,9 +52,9 @@ import com.yugahashimoto.andcode.ui.components.HapticEvent
 import com.yugahashimoto.andcode.ui.components.rememberHaptics
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_ARCHIVE
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_EXTERNAL_ENV
-import com.yugahashimoto.andcode.ui.navigation.ROUTE_USB_HUB
-import com.yugahashimoto.andcode.ui.navigation.ROUTE_SELFDEV
 import com.yugahashimoto.andcode.ui.navigation.ROUTE_INBOX
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_SELFDEV
+import com.yugahashimoto.andcode.ui.navigation.ROUTE_USB_HUB
 import com.yugahashimoto.andcode.ui.theme.AndCodeTheme
 
 internal val DrawerContentWidth = 288.dp

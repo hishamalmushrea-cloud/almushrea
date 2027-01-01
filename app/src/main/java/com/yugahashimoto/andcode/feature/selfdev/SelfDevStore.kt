@@ -2,7 +2,6 @@ package com.yugahashimoto.andcode.feature.selfdev
 
 import android.content.Context
 import com.almushrea.selfdev.agent.SelfDevelopmentAgent
-import com.almushrea.selfdev.agent.WorkspaceHostPrimitives
 import com.almushrea.selfdev.bridge.CoreSelfDevEngine
 import com.almushrea.selfdev.json.MiniJson
 import com.almushrea.selfdev.json.asObjectOrNull
@@ -21,9 +20,8 @@ import java.io.File
  */
 class SelfDevStore(
     context: Context,
-    private val isUnrestrictedEnabled: () -> Boolean = { true }
+    private val isUnrestrictedEnabled: () -> Boolean = { true },
 ) {
-
     private val rootDir = File(context.filesDir, "selfdev")
 
     val registry: FeatureRegistry = FeatureRegistry(File(rootDir, "registry"))
@@ -33,7 +31,7 @@ class SelfDevStore(
         AndroidHostPrimitives(
             context.applicationContext,
             workspace,
-            DevWorkspace(guestWorkspaceDir)
+            DevWorkspace(guestWorkspaceDir),
         )
     val agent: SelfDevelopmentAgent =
         SelfDevelopmentAgent(registry, workspace, HttpAiProvider(context.applicationContext))
@@ -45,7 +43,9 @@ class SelfDevStore(
      */
     val engine: CoreSelfDevEngine =
         CoreSelfDevEngine(
-            registry, workspace, agent,
+            registry,
+            workspace,
+            agent,
             hostPrimitives = hostPrimitives,
             isUnrestrictedEnabled = isUnrestrictedEnabled,
             guestWorkspaceDir = guestWorkspaceDir,
@@ -53,7 +53,7 @@ class SelfDevStore(
                 runCatching {
                     context.assets.open("selfdev-source.zip").use { it.readBytes() }
                 }.getOrNull()
-            }
+            },
         )
 
     private val prefs = context.getSharedPreferences("selfdev_ai_provider", Context.MODE_PRIVATE)
@@ -84,7 +84,7 @@ class SelfDevStore(
                 onQuarantine = { featureId ->
                     registry.quarantine(featureId, actor = "runtime-faults")
                     runtimes.keys.filter { it.startsWith("$featureId@") }.forEach { runtimes.remove(it) }
-                }
+                },
             )
         }
     }
@@ -102,7 +102,10 @@ class SelfDevStore(
     }
 
     /** Seeds one bundled feature file; skips invalid or already-known features. */
-    private fun seedBundledFeature(context: Context, name: String) {
+    private fun seedBundledFeature(
+        context: Context,
+        name: String,
+    ) {
         val json = context.assets.open("features/$name").bufferedReader(Charsets.UTF_8).readText()
         val obj = MiniJson.parse(json).asObjectOrNull() ?: return
         val id = obj.str("id") ?: return
@@ -111,7 +114,9 @@ class SelfDevStore(
         val pkg = outcome.pkg
         if (outcome.ok && pkg != null) {
             registry.activate(
-                id, pkg.versionRaw, actor = "seed",
+                id,
+                pkg.versionRaw,
+                actor = "seed",
                 approvedPermissions = pkg.permissions,
             )
         }
@@ -120,10 +125,16 @@ class SelfDevStore(
     // ------------------------------------------------------- AI provider prefs
 
     fun aiEndpoint(): String = prefs.getString("endpoint", "") ?: ""
+
     fun aiModel(): String = prefs.getString("model", "") ?: ""
+
     fun aiKeyPresent(): Boolean = !prefs.getString("apiKey", "").isNullOrEmpty()
 
-    fun saveAi(endpoint: String, apiKey: String, model: String) {
+    fun saveAi(
+        endpoint: String,
+        apiKey: String,
+        model: String,
+    ) {
         prefs.edit()
             .putString("endpoint", endpoint.trim())
             .putString("apiKey", apiKey.trim())

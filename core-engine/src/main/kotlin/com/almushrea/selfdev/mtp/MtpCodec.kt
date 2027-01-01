@@ -45,26 +45,27 @@ object MtpResponse {
     const val INVALID_OBJECT_HANDLE = 0x2009
     const val DEVICE_BUSY = 0x2010
 
-    fun name(code: Int): String = when (code) {
-        OK -> "OK"
-        GENERAL_ERROR -> "GeneralError"
-        SESSION_NOT_OPEN -> "SessionNotOpen"
-        INVALID_TRANSACTION_ID -> "InvalidTransactionId"
-        OPERATION_NOT_SUPPORTED -> "OperationNotSupported"
-        PARAMETER_NOT_SUPPORTED -> "ParameterNotSupported"
-        INCOMPLETE_TRANSFER -> "IncompleteTransfer"
-        INVALID_STORAGE_ID -> "InvalidStorageId"
-        INVALID_OBJECT_HANDLE -> "InvalidObjectHandle"
-        DEVICE_BUSY -> "DeviceBusy"
-        else -> "Unknown(0x%04x)".format(code)
-    }
+    fun name(code: Int): String =
+        when (code) {
+            OK -> "OK"
+            GENERAL_ERROR -> "GeneralError"
+            SESSION_NOT_OPEN -> "SessionNotOpen"
+            INVALID_TRANSACTION_ID -> "InvalidTransactionId"
+            OPERATION_NOT_SUPPORTED -> "OperationNotSupported"
+            PARAMETER_NOT_SUPPORTED -> "ParameterNotSupported"
+            INCOMPLETE_TRANSFER -> "IncompleteTransfer"
+            INVALID_STORAGE_ID -> "InvalidStorageId"
+            INVALID_OBJECT_HANDLE -> "InvalidObjectHandle"
+            DEVICE_BUSY -> "DeviceBusy"
+            else -> "Unknown(0x%04x)".format(code)
+        }
 }
 
 data class MtpContainerHeader(
     val length: Int,
     val type: Int,
     val code: Int,
-    val transactionId: Int
+    val transactionId: Int,
 ) {
     val payloadLength: Int get() = (length - HEADER_SIZE).coerceAtLeast(0)
 
@@ -77,7 +78,7 @@ fun encodeMtpContainer(
     type: Int,
     code: Int,
     transactionId: Int,
-    payload: ByteArray = ByteArray(0)
+    payload: ByteArray = ByteArray(0),
 ): ByteArray {
     val total = MtpContainerHeader.HEADER_SIZE + payload.size
     val out = ByteArray(total)
@@ -97,7 +98,7 @@ fun parseMtpHeader(header: ByteArray): MtpContainerHeader {
         length = u32At(header, 0).toInt(),
         type = u16At(header, 4),
         code = u16At(header, 6),
-        transactionId = u32At(header, 8).toInt()
+        transactionId = u32At(header, 8).toInt(),
     )
 }
 
@@ -114,20 +115,26 @@ fun parseMtpU32List(payload: ByteArray): List<Long> {
     return (0 until count).map { u32At(payload, it * 4) }
 }
 
-fun u16At(bytes: ByteArray, offset: Int): Int =
-    (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+fun u16At(
+    bytes: ByteArray,
+    offset: Int,
+): Int = (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
 
-fun u32At(bytes: ByteArray, offset: Int): Long =
+fun u32At(
+    bytes: ByteArray,
+    offset: Int,
+): Long =
     (bytes[offset].toLong() and 0xFF) or
         ((bytes[offset + 1].toLong() and 0xFF) shl 8) or
         ((bytes[offset + 2].toLong() and 0xFF) shl 16) or
         ((bytes[offset + 3].toLong() and 0xFF) shl 24)
 
 /** Two u32 parameters encoding a u64 (little-endian halves), as PTP requires. */
-fun mtpU64Params(value: Long): ByteArray = mtpU32Payload(
-    (value and 0xFFFFFFFFL).toInt(),
-    ((value ushr 32) and 0xFFFFFFFFL).toInt()
-)
+fun mtpU64Params(value: Long): ByteArray =
+    mtpU32Payload(
+        (value and 0xFFFFFFFFL).toInt(),
+        ((value ushr 32) and 0xFFFFFFFFL).toInt(),
+    )
 
 /**
  * ObjectInfo dataset (PTP layout, as in libmtp `ptp_unpack_OI`): u32 StorageID
@@ -144,7 +151,7 @@ data class MtpObjectInfo(
     val format: Int,
     val compressedSize: Long,
     val parentObject: Long,
-    val filename: String
+    val filename: String,
 ) {
     companion object {
         const val FORMAT_UNDEFINED = 0x3000
@@ -164,12 +171,15 @@ fun parseObjectInfo(bytes: ByteArray): MtpObjectInfo {
         format = u16At(bytes, 4),
         compressedSize = u32At(bytes, 8),
         parentObject = u32At(bytes, MtpObjectInfo.OFFSET_PARENT),
-        filename = readPtpString(bytes, MtpObjectInfo.OFFSET_FILENAME_COUNT)
+        filename = readPtpString(bytes, MtpObjectInfo.OFFSET_FILENAME_COUNT),
     )
 }
 
 /** Reads a PTP string (u8 char count incl. terminating NUL, then UTF-16LE). */
-fun readPtpString(bytes: ByteArray, countOffset: Int): String {
+fun readPtpString(
+    bytes: ByteArray,
+    countOffset: Int,
+): String {
     if (countOffset >= bytes.size) return ""
     val charCount = bytes[countOffset].toInt() and 0xFF
     val out = ByteArrayOutputStream()
@@ -190,7 +200,7 @@ fun buildObjectInfo(
     format: Int,
     compressedSize: Long,
     filename: String,
-    parentObject: Long = 0
+    parentObject: Long = 0,
 ): ByteArray {
     require(compressedSize in 0..MtpObjectInfo.MAX_U32_SIZE) {
         "object size $compressedSize exceeds standard ObjectInfo 32-bit field"
@@ -198,9 +208,10 @@ fun buildObjectInfo(
     require(filename.length < 255) { "filename too long for PTP string" }
     val namePart = ptpStringBytes(filename)
     val emptyString = byteArrayOf(1, 0, 0) // count=1 (NUL char only)
-    val out = ByteArray(
-        MtpObjectInfo.OFFSET_FILENAME_COUNT + namePart.size + emptyString.size * 2
-    )
+    val out =
+        ByteArray(
+            MtpObjectInfo.OFFSET_FILENAME_COUNT + namePart.size + emptyString.size * 2,
+        )
     putU32(out, 0, storageId.toInt())
     putU16(out, 4, format)
     putU32(out, 8, compressedSize.toInt())
@@ -220,12 +231,20 @@ fun ptpStringBytes(value: String): ByteArray {
     return out.toByteArray()
 }
 
-fun putU16(out: ByteArray, offset: Int, value: Int) {
+fun putU16(
+    out: ByteArray,
+    offset: Int,
+    value: Int,
+) {
     out[offset] = (value and 0xFF).toByte()
     out[offset + 1] = ((value ushr 8) and 0xFF).toByte()
 }
 
-fun putU32(out: ByteArray, offset: Int, value: Int) {
+fun putU32(
+    out: ByteArray,
+    offset: Int,
+    value: Int,
+) {
     out[offset] = (value and 0xFF).toByte()
     out[offset + 1] = ((value ushr 8) and 0xFF).toByte()
     out[offset + 2] = ((value ushr 16) and 0xFF).toByte()

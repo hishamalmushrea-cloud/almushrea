@@ -28,7 +28,9 @@ object CliHost {
     @JvmStatic
     fun main(args: Array<String>) {
         if (args.isEmpty()) {
-            println("usage: boot <root> | agent <root> <workspace> <request...> | pack <file> | audit <root> | bridge <root> <engineWs> <bridgeWs> [seconds]")
+            println(
+                "usage: boot <root> | agent <root> <workspace> <request...> | pack <file> | audit <root> | bridge <root> <engineWs> <bridgeWs> [seconds]",
+            )
             return
         }
         when (args[0]) {
@@ -36,10 +38,13 @@ object CliHost {
             "agent" -> agent(File(args[1]), File(args[2]), args.drop(3).joinToString(" "))
             "pack" -> pack(File(args[1]))
             "audit" -> audit(File(args[1]))
-            "bridge" -> bridge(
-                File(args[1]), File(args[2]), File(args[3]),
-                args.getOrNull(4)?.toLongOrNull() ?: 0L
-            )
+            "bridge" ->
+                bridge(
+                    File(args[1]),
+                    File(args[2]),
+                    File(args[3]),
+                    args.getOrNull(4)?.toLongOrNull() ?: 0L,
+                )
             else -> println("unknown command: ${args[0]}")
         }
     }
@@ -55,10 +60,16 @@ object CliHost {
             }
         }
         val auditProblem = registry.audit.verify()
-        println(if (auditProblem == null) "audit chain: OK (${registry.audit.readAll().size} entries)" else "audit chain BROKEN: $auditProblem")
+        println(
+            if (auditProblem == null) "audit chain: OK (${registry.audit.readAll().size} entries)" else "audit chain BROKEN: $auditProblem",
+        )
     }
 
-    private fun agent(root: File, workspaceDir: File, request: String) {
+    private fun agent(
+        root: File,
+        workspaceDir: File,
+        request: String,
+    ) {
         val registry = FeatureRegistry(root)
         registry.loadActivePackages(actor = "cli-boot")
         val workspace = DevWorkspace(workspaceDir)
@@ -75,8 +86,9 @@ object CliHost {
     }
 
     private fun pack(file: File) {
-        val obj = MiniJson.parse(file.readText(Charsets.UTF_8)).asObjectOrNull()
-            ?: error("not a JSON object: ${file.path}")
+        val obj =
+            MiniJson.parse(file.readText(Charsets.UTF_8)).asObjectOrNull()
+                ?: error("not a JSON object: ${file.path}")
         val m = LinkedHashMap(obj).apply { remove("checksum") }
         val checksum = Integrity.manifestChecksum(m)
         m["checksum"] = JsonString(checksum)
@@ -84,23 +96,30 @@ object CliHost {
         println("packed ${file.path} checksum=$checksum")
     }
 
-
     /**
      * Runs the same bridge the Android app launches for guest agents: polls
      * `<bridgeWs>/.and-code/selfdev-bridge/pending` and executes operations against
      * the registry. With [maxSeconds] > 0 it stops after that long (for scripts);
      * otherwise it runs until killed, like the real host loop.
      */
-    private fun bridge(registryRoot: File, engineWsDir: File, bridgeWorkspaceDir: File, maxSeconds: Long) {
+    private fun bridge(
+        registryRoot: File,
+        engineWsDir: File,
+        bridgeWorkspaceDir: File,
+        maxSeconds: Long,
+    ) {
         val registry = FeatureRegistry(registryRoot)
         registry.loadActivePackages(actor = "cli-boot")
         val workspace = DevWorkspace(engineWsDir)
         val agent = SelfDevelopmentAgent(registry, workspace)
-        val engine = CoreSelfDevEngine(
-            registry, workspace, agent,
-            isUnrestrictedEnabled = { true },
-            guestWorkspaceDir = bridgeWorkspaceDir
-        )
+        val engine =
+            CoreSelfDevEngine(
+                registry,
+                workspace,
+                agent,
+                isUnrestrictedEnabled = { true },
+                guestWorkspaceDir = bridgeWorkspaceDir,
+            )
         val bridge = SelfDevBridge(bridgeWorkspaceDir, engine)
         println("selfdev bridge listening at ${bridge.bridgeDir} (maxSeconds=$maxSeconds)")
         val deadline = if (maxSeconds > 0) System.currentTimeMillis() + maxSeconds * 1000 else Long.MAX_VALUE

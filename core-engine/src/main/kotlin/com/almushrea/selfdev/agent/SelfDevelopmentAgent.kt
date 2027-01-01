@@ -28,7 +28,10 @@ import com.almushrea.selfdev.workspace.WorkspaceException
  * generated packages — a provider can never bypass validation.
  */
 fun interface AiProvider {
-    fun generateManifestJson(request: String, contextSummary: String): String?
+    fun generateManifestJson(
+        request: String,
+        contextSummary: String,
+    ): String?
 }
 
 enum class PlanClassification { DYNAMIC, REQUIRES_APK }
@@ -45,7 +48,7 @@ data class DevelopmentPlan(
     val generatedFeatureId: String? = null,
     val generatedVersion: String? = null,
     val usedAiProvider: Boolean = false,
-    val notes: List<String> = emptyList()
+    val notes: List<String> = emptyList(),
 )
 
 data class AgentExecution(
@@ -53,7 +56,7 @@ data class AgentExecution(
     val install: InstallOutcome? = null,
     val smokeNotes: List<String> = emptyList(),
     val activated: Boolean = false,
-    val activation: OpOutcome? = null
+    val activation: OpOutcome? = null,
 )
 
 /**
@@ -62,8 +65,11 @@ data class AgentExecution(
  * confinement, filter/sort, safe calc) are identical by construction.
  */
 class WorkspaceHostPrimitives(private val workspace: DevWorkspace) : HostPrimitives {
-
-    override fun filesList(path: String, filter: String, sort: String): JsonValue {
+    override fun filesList(
+        path: String,
+        filter: String,
+        sort: String,
+    ): JsonValue {
         return try {
             var entries = workspace.list(path)
             if (filter.isNotBlank()) entries = entries.filter { it.contains(filter, ignoreCase = true) }
@@ -74,49 +80,67 @@ class WorkspaceHostPrimitives(private val workspace: DevWorkspace) : HostPrimiti
         }
     }
 
-    override fun filesRead(path: String): JsonValue = try {
-        JsonString(workspace.readText(path))
-    } catch (e: WorkspaceException) {
-        JsonString("error: ${e.message}")
-    }
-
-    override fun filesWrite(path: String, content: String): JsonValue = try {
-        workspace.writeText(path, content)
-        JsonBool(true)
-    } catch (e: WorkspaceException) {
-        JsonString("error: ${e.message}")
-    }
-
-    override fun filesCopy(from: String, to: String): JsonValue = try {
-        val content = workspace.readText(from)
-        workspace.writeText(to, content)
-        JsonBool(true)
-    } catch (e: WorkspaceException) {
-        JsonString("error: ${e.message}")
-    }
-
-    override fun filesMove(from: String, to: String): JsonValue = try {
-        val src = workspace.resolveInside(from)
-        val dst = workspace.resolveInside(to)
-        if (src.canonicalPath == dst.canonicalPath) {
-            JsonString("error: source and destination are the same path")
-        } else {
-        dst.parentFile?.mkdirs()
-        val ok = src.renameTo(dst) || run {
-            src.copyTo(dst, overwrite = true); src.delete(); true
+    override fun filesRead(path: String): JsonValue =
+        try {
+            JsonString(workspace.readText(path))
+        } catch (e: WorkspaceException) {
+            JsonString("error: ${e.message}")
         }
-        JsonBool(ok)
-        }
-    } catch (e: WorkspaceException) {
-        JsonString("error: ${e.message}")
-    }
 
-    override fun filesDelete(path: String): JsonValue = try {
-        workspace.delete(path)
-        JsonBool(true)
-    } catch (e: WorkspaceException) {
-        JsonString("error: ${e.message}")
-    }
+    override fun filesWrite(
+        path: String,
+        content: String,
+    ): JsonValue =
+        try {
+            workspace.writeText(path, content)
+            JsonBool(true)
+        } catch (e: WorkspaceException) {
+            JsonString("error: ${e.message}")
+        }
+
+    override fun filesCopy(
+        from: String,
+        to: String,
+    ): JsonValue =
+        try {
+            val content = workspace.readText(from)
+            workspace.writeText(to, content)
+            JsonBool(true)
+        } catch (e: WorkspaceException) {
+            JsonString("error: ${e.message}")
+        }
+
+    override fun filesMove(
+        from: String,
+        to: String,
+    ): JsonValue =
+        try {
+            val src = workspace.resolveInside(from)
+            val dst = workspace.resolveInside(to)
+            if (src.canonicalPath == dst.canonicalPath) {
+                JsonString("error: source and destination are the same path")
+            } else {
+                dst.parentFile?.mkdirs()
+                val ok =
+                    src.renameTo(dst) ||
+                        run {
+                            src.copyTo(dst, overwrite = true)
+                            src.delete()
+                            true
+                        }
+                JsonBool(ok)
+            }
+        } catch (e: WorkspaceException) {
+            JsonString("error: ${e.message}")
+        }
+
+    override fun filesDelete(path: String): JsonValue =
+        try {
+            workspace.delete(path)
+            JsonBool(true)
+        } catch (e: WorkspaceException) {
+            JsonString("error: ${e.message}")
+        }
 
     override fun calcEval(expr: String): JsonValue = SafeCalc.evaluate(expr)
 }
@@ -135,7 +159,7 @@ class WorkspaceHostPrimitives(private val workspace: DevWorkspace) : HostPrimiti
 class SelfDevelopmentAgent(
     private val registry: FeatureRegistry,
     private val workspace: DevWorkspace,
-    private val aiProvider: AiProvider? = null
+    private val aiProvider: AiProvider? = null,
 ) {
     fun plan(request: String): DevelopmentPlan {
         val text = request.trim()
@@ -149,14 +173,15 @@ class SelfDevelopmentAgent(
                 request = text,
                 classification = PlanClassification.REQUIRES_APK,
                 reasons = apkReasons,
-                steps = listOf(
-                    "Analyzed the request against the dynamic-engine capability boundary.",
-                    "This change needs native/core modifications that cannot be loaded without reinstalling the APK.",
-                    "Make the change in the Android project (Manifest/permissions/components/dependencies/core Kotlin), rebuild the foundation APK once, then dynamic updates apply again."
-                ),
+                steps =
+                    listOf(
+                        "Analyzed the request against the dynamic-engine capability boundary.",
+                        "This change needs native/core modifications that cannot be loaded without reinstalling the APK.",
+                        "Make the change in the Android project (Manifest/permissions/components/dependencies/core Kotlin), rebuild the foundation APK once, then dynamic updates apply again.",
+                    ),
                 affectedFeatureIds = affectedIds(text),
                 intent = "requires-apk",
-                requiredPermissions = emptyList()
+                requiredPermissions = emptyList(),
             )
         }
 
@@ -188,20 +213,23 @@ class SelfDevelopmentAgent(
         val parsedObj = MiniJson.parse(packageJson).asObjectOrNull()
         val pkgId = (parsedObj?.get("id") as? JsonString)?.value
         val pkgVer = (parsedObj?.get("version") as? JsonString)?.value
-        val perms = ((parsedObj?.get("permissions") as? JsonArray)?.items
-            ?.mapNotNull { (it as? JsonString)?.value } ?: emptyList())
+        val perms = (
+            (parsedObj?.get("permissions") as? JsonArray)?.items
+                ?.mapNotNull { (it as? JsonString)?.value } ?: emptyList()
+        )
 
         registry.audit.append("selfdev-agent", "agent.plan.dynamic", "intent=$intent feature=$pkgId@$pkgVer usedAi=$usedAi")
         return DevelopmentPlan(
             request = text,
             classification = PlanClassification.DYNAMIC,
             reasons = listOf("Expressible entirely inside the Dynamic Feature Engine (declarative UI + allowlisted actions/tools)."),
-            steps = listOf(
-                "Parsed the request and detected intent: $intent.",
-                "Generated feature package ${pkgId}@${pkgVer} with sha256 checksum.",
-                "Requested permissions (require user approval): ${perms.joinToString(", ").ifEmpty { "none" }}.",
-                "Next: write to the isolated dev workspace, pass validation, smoke-test tools, then activate atomically."
-            ),
+            steps =
+                listOf(
+                    "Parsed the request and detected intent: $intent.",
+                    "Generated feature package $pkgId@$pkgVer with sha256 checksum.",
+                    "Requested permissions (require user approval): ${perms.joinToString(", ").ifEmpty { "none" }}.",
+                    "Next: write to the isolated dev workspace, pass validation, smoke-test tools, then activate atomically.",
+                ),
             affectedFeatureIds = (listOfNotNull(pkgId) + affectedIds(text)).distinct(),
             intent = intent,
             requiredPermissions = perms,
@@ -209,7 +237,7 @@ class SelfDevelopmentAgent(
             generatedFeatureId = pkgId,
             generatedVersion = pkgVer,
             usedAiProvider = usedAi,
-            notes = notes
+            notes = notes,
         )
     }
 
@@ -221,7 +249,7 @@ class SelfDevelopmentAgent(
         request: String,
         actor: String = "user",
         autoActivate: Boolean = false,
-        approvedPermissions: Set<String>? = null
+        approvedPermissions: Set<String>? = null,
     ): AgentExecution {
         val plan = plan(request)
         if (plan.classification == PlanClassification.REQUIRES_APK || plan.generatedPackageJson == null) {
@@ -249,10 +277,13 @@ class SelfDevelopmentAgent(
         var activated = false
         var activation: OpOutcome? = null
         if (autoActivate) {
-            activation = registry.activate(
-                id, version, actor = actor,
-                approvedPermissions = approvedPermissions ?: plan.requiredPermissions.toSet()
-            )
+            activation =
+                registry.activate(
+                    id,
+                    version,
+                    actor = actor,
+                    approvedPermissions = approvedPermissions ?: plan.requiredPermissions.toSet(),
+                )
             activated = activation is OpOutcome.Ok
         }
         registry.audit.append(actor, "agent.execute.done", "$id@$version activated=$activated smoke=$smokeNotes")
@@ -280,29 +311,47 @@ class SelfDevelopmentAgent(
 
     // ------------------------------------------------------------ classification
 
-    private val apkPatterns: List<Pair<Regex, String>> = listOf(
-        Regex("(?i)androidmanifest|manifest\\.xml|المانيفست") to "It changes AndroidManifest.xml, which only the APK's merged manifest can express.",
-        Regex("(?i)android\\.permission|صلاحيه جديده|صلاحيه اضافيه|اضافه صلاحيه|new permission|add(ed)? (a )?(new )?permission|طلب إذن جديد") to "It needs a new Android permission — permissions are declared in the manifest at build time.",
-        Regex("(?i)(new|add|create|انشاء|اضافه|اضف)[^.]{0,40}(activity|service|broadcast ?receiver|content ?provider)") to "It adds a new Android component (Activity/Service/Receiver/Provider), which must be declared in the manifest.",
-        Regex("(?i)\\b(activity|service|receiver|provider)\\b[^.]{0,30}(class|component|كلاس|مكون)") to "It adds a native Android component class — that is compiled Kotlin in the APK, not a dynamic feature.",
-        Regex("(?i)\\.so\\b|native library|jni|ndk|مكتبه اصليه|مكتبه native") to "It needs a native (.so/JNI) library, which must be packaged into the APK.",
-        Regex("(?i)build\\.gradle|gradle\\b|اضافه مكتبه|تبعيه جديده|new dependenc|add(ed)? (a )?(new )?(dependency|library|sdk)") to "It adds a Gradle dependency/library — dependencies are resolved at APK build time.",
-        Regex("(?i)(edit|modify|change|rewrite|تعديل|تغيير)[^.]{0,40}(core engine|core kotlin|core code|النواة)") to "It edits core Kotlin code. The core is intentionally stable; dynamic features must use the host API instead.",
-        Regex("(?i)(Kotlin|Compose) (class|file|code)[^.]{0,30}(in|to) (the )?(core|app|project)") to "It asks for compiled Kotlin/Compose changes in the app core, which ship only via a rebuilt APK."
-    )
+    private val apkPatterns: List<Pair<Regex, String>> =
+        listOf(
+            Regex(
+                "(?i)androidmanifest|manifest\\.xml|المانيفست",
+            ) to "It changes AndroidManifest.xml, which only the APK's merged manifest can express.",
+            Regex(
+                "(?i)android\\.permission|صلاحيه جديده|صلاحيه اضافيه|اضافه صلاحيه|new permission|add(ed)? (a )?(new )?permission|طلب إذن جديد",
+            ) to "It needs a new Android permission — permissions are declared in the manifest at build time.",
+            Regex(
+                "(?i)(new|add|create|انشاء|اضافه|اضف)[^.]{0,40}(activity|service|broadcast ?receiver|content ?provider)",
+            ) to "It adds a new Android component (Activity/Service/Receiver/Provider), which must be declared in the manifest.",
+            Regex(
+                "(?i)\\b(activity|service|receiver|provider)\\b[^.]{0,30}(class|component|كلاس|مكون)",
+            ) to "It adds a native Android component class — that is compiled Kotlin in the APK, not a dynamic feature.",
+            Regex(
+                "(?i)\\.so\\b|native library|jni|ndk|مكتبه اصليه|مكتبه native",
+            ) to "It needs a native (.so/JNI) library, which must be packaged into the APK.",
+            Regex(
+                "(?i)build\\.gradle|gradle\\b|اضافه مكتبه|تبعيه جديده|new dependenc|add(ed)? (a )?(new )?(dependency|library|sdk)",
+            ) to "It adds a Gradle dependency/library — dependencies are resolved at APK build time.",
+            Regex(
+                "(?i)(edit|modify|change|rewrite|تعديل|تغيير)[^.]{0,40}(core engine|core kotlin|core code|النواة)",
+            ) to "It edits core Kotlin code. The core is intentionally stable; dynamic features must use the host API instead.",
+            Regex(
+                "(?i)(Kotlin|Compose) (class|file|code)[^.]{0,30}(in|to) (the )?(core|app|project)",
+            ) to "It asks for compiled Kotlin/Compose changes in the app core, which ship only via a rebuilt APK.",
+        )
 
     private fun classifyRequiresApk(text: String): List<String> =
         apkPatterns.mapNotNull { (re, reason) -> if (re.containsMatchIn(text)) reason else null }
 
     private fun detectIntent(text: String): String {
         val lower = text.lowercase()
-        val mentionsExisting = registry.features().firstOrNull { rec ->
-            lower.contains(rec.id.lowercase()) || rec.sortedVersions().firstOrNull()?.let { v ->
-                // Match on the feature's display name via its stored package if loadable.
-                val (pkg, _) = registry.loadAndVerify(rec.id, v.versionRaw)
-                pkg != null && lower.contains(pkg.name.lowercase())
-            } == true
-        }
+        val mentionsExisting =
+            registry.features().firstOrNull { rec ->
+                lower.contains(rec.id.lowercase()) || rec.sortedVersions().firstOrNull()?.let { v ->
+                    // Match on the feature's display name via its stored package if loadable.
+                    val (pkg, _) = registry.loadAndVerify(rec.id, v.versionRaw)
+                    pkg != null && lower.contains(pkg.name.lowercase())
+                } == true
+            }
         val modifyWords = listOf("update", "modify", "change", "upgrade", "تعديل", "تحديث", "غيّر", "غير", "حدّث", "طوّر")
         if (mentionsExisting != null && modifyWords.any { lower.contains(it) }) return "modify:${mentionsExisting.id}"
 
@@ -320,9 +369,10 @@ class SelfDevelopmentAgent(
     }
 
     private fun contextSummary(): String {
-        val feats = registry.features().joinToString("; ") { rec ->
-            "${rec.id} [${rec.sortedVersions().joinToString(",") { "${it.versionRaw}:${it.state}" }}] active=${rec.activeVersion}"
-        }
+        val feats =
+            registry.features().joinToString("; ") { rec ->
+                "${rec.id} [${rec.sortedVersions().joinToString(",") { "${it.versionRaw}:${it.state}" }}] active=${rec.activeVersion}"
+            }
         return "coreApi=${CoreInfo.CORE_API_VERSION}; permissions=${PermissionCatalog.ALL.keys.joinToString(",")}; features=$feats"
     }
 
@@ -346,15 +396,22 @@ class SelfDevelopmentAgent(
 
     // ------------------------------------------------------------ local planner
 
-    private fun generateLocalPackage(request: String, intent: String): String = when {
-        intent == "file-manager" -> fileManagerPackage()
-        intent == "calculator" -> calculatorPackage()
-        intent == "notes" -> notesPackage()
-        intent.startsWith("modify:") -> modifiedPackage(request, intent.removePrefix("modify:"))
-        else -> customPagePackage(request)
-    }
+    private fun generateLocalPackage(
+        request: String,
+        intent: String,
+    ): String =
+        when {
+            intent == "file-manager" -> fileManagerPackage()
+            intent == "calculator" -> calculatorPackage()
+            intent == "notes" -> notesPackage()
+            intent.startsWith("modify:") -> modifiedPackage(request, intent.removePrefix("modify:"))
+            else -> customPagePackage(request)
+        }
 
-    private fun nextVersion(id: String, bump: String): String {
+    private fun nextVersion(
+        id: String,
+        bump: String,
+    ): String {
         val existing = registry.feature(id)?.sortedVersions()?.firstOrNull()?.version
         return when {
             existing == null -> "1.0.0"
@@ -370,15 +427,27 @@ class SelfDevelopmentAgent(
         return MiniJson.stringify(JsonObject(obj), pretty = true)
     }
 
-    private fun ref(kind: String, key: String) = JsonObject(mapOf(kind to JsonString(key)))
+    private fun ref(
+        kind: String,
+        key: String,
+    ) = JsonObject(mapOf(kind to JsonString(key)))
+
     private fun stateRef(key: String) = ref("\$state", key)
+
     private fun inputRef(id: String) = ref("\$input", id)
+
     private fun argRef(name: String) = ref("\$arg", name)
 
-    private fun action(kind: String, vararg pairs: Pair<String, JsonValue>): JsonObject =
-        JsonObject(LinkedHashMap<String, JsonValue>().apply {
-            put("do", JsonString(kind)); pairs.forEach { (k, v) -> put(k, v) }
-        })
+    private fun action(
+        kind: String,
+        vararg pairs: Pair<String, JsonValue>,
+    ): JsonObject =
+        JsonObject(
+            LinkedHashMap<String, JsonValue>().apply {
+                put("do", JsonString(kind))
+                pairs.forEach { (k, v) -> put(k, v) }
+            },
+        )
 
     private fun node(
         type: String,
@@ -386,217 +455,378 @@ class SelfDevelopmentAgent(
         id: String? = null,
         props: Map<String, JsonValue> = emptyMap(),
         onClick: List<JsonValue> = emptyList(),
-        children: List<JsonValue> = emptyList()
-    ): JsonObject = JsonObject(LinkedHashMap<String, JsonValue>().apply {
-        put("type", JsonString(type))
-        if (id != null) put("id", JsonString(id))
-        if (text != null) put("text", JsonString(text))
-        if (props.isNotEmpty()) put("props", JsonObject(props))
-        if (onClick.isNotEmpty()) put("onClick", JsonArray(onClick))
-        if (children.isNotEmpty()) put("children", JsonArray(children))
-    })
+        children: List<JsonValue> = emptyList(),
+    ): JsonObject =
+        JsonObject(
+            LinkedHashMap<String, JsonValue>().apply {
+                put("type", JsonString(type))
+                if (id != null) put("id", JsonString(id))
+                if (text != null) put("text", JsonString(text))
+                if (props.isNotEmpty()) put("props", JsonObject(props))
+                if (onClick.isNotEmpty()) put("onClick", JsonArray(onClick))
+                if (children.isNotEmpty()) put("children", JsonArray(children))
+            },
+        )
 
-    private fun toolCall(name: String, args: Map<String, JsonValue> = emptyMap()) =
-        action("tool", "name" to JsonString(name), "args" to JsonObject(args))
+    private fun toolCall(
+        name: String,
+        args: Map<String, JsonValue> = emptyMap(),
+    ) = action("tool", "name" to JsonString(name), "args" to JsonObject(args))
 
     private fun s(v: String) = JsonString(v)
 
-    private fun hostTool(name: String, description: String, permission: String, script: List<JsonValue>) =
-        JsonObject(
-            linkedMapOf(
-                "name" to s(name), "description" to s(description),
-                "permission" to s(permission), "script" to JsonArray(script)
-            )
-        )
+    private fun hostTool(
+        name: String,
+        description: String,
+        permission: String,
+        script: List<JsonValue>,
+    ) = JsonObject(
+        linkedMapOf(
+            "name" to s(name),
+            "description" to s(description),
+            "permission" to s(permission),
+            "script" to JsonArray(script),
+        ),
+    )
 
     private fun fileManagerPackage(): String {
         val id = "file-manager-lite"
         val version = nextVersion(id, "minor")
-        val ui = node(
-            "column", children = listOf(
-                node("text", text = "File Manager Lite", props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true))),
-                node("text", text = "Search, sort, copy, move, read and delete — confined to the app workspace."),
-                node("searchField", id = "query", props = mapOf("hint" to s("Filter by name..."))),
-                node(
-                    "row", children = listOf(
-                        node("button", text = "List", onClick = listOf(toolCall("files.list", mapOf("path" to s(""), "sort" to s("asc"))))),
-                        node("button", text = "Search", onClick = listOf(toolCall("files.list", mapOf("path" to s(""), "filter" to inputRef("query"))))),
-                        node("button", text = "Sort ↓", onClick = listOf(toolCall("files.list", mapOf("path" to s(""), "sort" to s("desc")))))
-                    )
-                ),
-                node("list", id = "entriesList", props = mapOf("itemsState" to s("entries"), "emptyText" to s("No files yet — tap List."))),
-                node("divider"),
-                node("textField", id = "from", props = mapOf("hint" to s("From (e.g. inbox/hello.txt)"))),
-                node("textField", id = "to", props = mapOf("hint" to s("To (e.g. archive/hello.txt)"))),
-                node(
-                    "row", children = listOf(
-                        node("button", text = "Copy", onClick = listOf(toolCall("files.copy", mapOf("from" to inputRef("from"), "to" to inputRef("to"))))),
-                        node("button", text = "Move", onClick = listOf(toolCall("files.move", mapOf("from" to inputRef("from"), "to" to inputRef("to"))))),
-                        node("button", text = "Delete", onClick = listOf(toolCall("files.delete", mapOf("path" to inputRef("from")))))
-                    )
-                ),
-                node("textField", id = "readPath", props = mapOf("hint" to s("Path to read"))),
-                node("button", text = "Read", onClick = listOf(toolCall("files.read", mapOf("path" to inputRef("readPath"))))),
-                node("text", props = mapOf("bindState" to s("fileContent")))
-            )
-        )
-        val obj = LinkedHashMap<String, JsonValue>().apply {
-            put("id", s(id)); put("name", s("File Manager Lite")); put("version", s(version))
-            put("coreApi", s(">=1.0.0,<2.0.0"))
-            put("description", s("Advanced file manager: list, search/filter, sort, copy, move, delete and read files inside the confined workspace."))
-            put("permissions", JsonArray(listOf("ui.render", "files.list:workspace", "files.read:workspace", "files.write:workspace", "state.persist").map { s(it) }))
-            put(
-                "tools", JsonArray(
+        val ui =
+            node(
+                "column",
+                children =
                     listOf(
-                        hostTool(
-                            "files.list", "List workspace files (path, filter, sort=asc|desc) into state 'entries'", "files.list:workspace",
-                            listOf(
-                                action("host", "name" to s("files.list"), "args" to JsonObject(mapOf("path" to argRef("path"), "filter" to argRef("filter"), "sort" to argRef("sort"))), "into" to s("entries")),
-                                action("set", "key" to s("result"), "value" to stateRef("entries"))
-                            )
+                        node(
+                            "text",
+                            text = "File Manager Lite",
+                            props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true)),
                         ),
-                        hostTool(
-                            "files.read", "Read a workspace file into state 'fileContent'", "files.read:workspace",
-                            listOf(
-                                action("host", "name" to s("files.read"), "args" to JsonObject(mapOf("path" to argRef("path"))), "into" to s("fileContent")),
-                                action("set", "key" to s("result"), "value" to stateRef("fileContent"))
-                            )
+                        node("text", text = "Search, sort, copy, move, read and delete — confined to the app workspace."),
+                        node("searchField", id = "query", props = mapOf("hint" to s("Filter by name..."))),
+                        node(
+                            "row",
+                            children =
+                                listOf(
+                                    node(
+                                        "button",
+                                        text = "List",
+                                        onClick = listOf(toolCall("files.list", mapOf("path" to s(""), "sort" to s("asc")))),
+                                    ),
+                                    node(
+                                        "button",
+                                        text = "Search",
+                                        onClick = listOf(toolCall("files.list", mapOf("path" to s(""), "filter" to inputRef("query")))),
+                                    ),
+                                    node(
+                                        "button",
+                                        text = "Sort ↓",
+                                        onClick = listOf(toolCall("files.list", mapOf("path" to s(""), "sort" to s("desc")))),
+                                    ),
+                                ),
                         ),
-                        hostTool(
-                            "files.copy", "Copy a workspace file (from -> to)", "files.write:workspace",
-                            listOf(
-                                action("host", "name" to s("files.copy"), "args" to JsonObject(mapOf("from" to argRef("from"), "to" to argRef("to"))), "into" to s("copyResult")),
-                                action("set", "key" to s("result"), "value" to stateRef("copyResult"))
-                            )
+                        node(
+                            "list",
+                            id = "entriesList",
+                            props = mapOf("itemsState" to s("entries"), "emptyText" to s("No files yet — tap List.")),
                         ),
-                        hostTool(
-                            "files.move", "Move/rename a workspace file (from -> to)", "files.write:workspace",
-                            listOf(
-                                action("host", "name" to s("files.move"), "args" to JsonObject(mapOf("from" to argRef("from"), "to" to argRef("to"))), "into" to s("moveResult")),
-                                action("set", "key" to s("result"), "value" to stateRef("moveResult"))
-                            )
+                        node("divider"),
+                        node("textField", id = "from", props = mapOf("hint" to s("From (e.g. inbox/hello.txt)"))),
+                        node("textField", id = "to", props = mapOf("hint" to s("To (e.g. archive/hello.txt)"))),
+                        node(
+                            "row",
+                            children =
+                                listOf(
+                                    node(
+                                        "button",
+                                        text = "Copy",
+                                        onClick = listOf(toolCall("files.copy", mapOf("from" to inputRef("from"), "to" to inputRef("to")))),
+                                    ),
+                                    node(
+                                        "button",
+                                        text = "Move",
+                                        onClick = listOf(toolCall("files.move", mapOf("from" to inputRef("from"), "to" to inputRef("to")))),
+                                    ),
+                                    node(
+                                        "button",
+                                        text = "Delete",
+                                        onClick = listOf(toolCall("files.delete", mapOf("path" to inputRef("from")))),
+                                    ),
+                                ),
                         ),
-                        hostTool(
-                            "files.delete", "Delete a workspace file by path", "files.write:workspace",
-                            listOf(
-                                action("host", "name" to s("files.delete"), "args" to JsonObject(mapOf("path" to argRef("path"))), "into" to s("deleteResult")),
-                                action("set", "key" to s("result"), "value" to stateRef("deleteResult"))
-                            )
-                        )
-                    )
-                )
+                        node("textField", id = "readPath", props = mapOf("hint" to s("Path to read"))),
+                        node("button", text = "Read", onClick = listOf(toolCall("files.read", mapOf("path" to inputRef("readPath"))))),
+                        node("text", props = mapOf("bindState" to s("fileContent"))),
+                    ),
             )
-            put(
-                "initialState", JsonObject(
-                    mapOf(
-                        "entries" to JsonArray(emptyList()),
-                        "fileContent" to s(""), "copyResult" to s(""), "moveResult" to s(""), "deleteResult" to s("")
-                    )
+        val obj =
+            LinkedHashMap<String, JsonValue>().apply {
+                put("id", s(id))
+                put("name", s("File Manager Lite"))
+                put("version", s(version))
+                put("coreApi", s(">=1.0.0,<2.0.0"))
+                put(
+                    "description",
+                    s("Advanced file manager: list, search/filter, sort, copy, move, delete and read files inside the confined workspace."),
                 )
-            )
-            put("ui", ui)
-        }
+                put(
+                    "permissions",
+                    JsonArray(
+                        listOf(
+                            "ui.render",
+                            "files.list:workspace",
+                            "files.read:workspace",
+                            "files.write:workspace",
+                            "state.persist",
+                        ).map {
+                            s(it)
+                        },
+                    ),
+                )
+                put(
+                    "tools",
+                    JsonArray(
+                        listOf(
+                            hostTool(
+                                "files.list",
+                                "List workspace files (path, filter, sort=asc|desc) into state 'entries'",
+                                "files.list:workspace",
+                                listOf(
+                                    action(
+                                        "host",
+                                        "name" to s("files.list"),
+                                        "args" to
+                                            JsonObject(
+                                                mapOf("path" to argRef("path"), "filter" to argRef("filter"), "sort" to argRef("sort")),
+                                            ),
+                                        "into" to s("entries"),
+                                    ),
+                                    action("set", "key" to s("result"), "value" to stateRef("entries")),
+                                ),
+                            ),
+                            hostTool(
+                                "files.read",
+                                "Read a workspace file into state 'fileContent'",
+                                "files.read:workspace",
+                                listOf(
+                                    action(
+                                        "host",
+                                        "name" to s("files.read"),
+                                        "args" to JsonObject(mapOf("path" to argRef("path"))),
+                                        "into" to s("fileContent"),
+                                    ),
+                                    action("set", "key" to s("result"), "value" to stateRef("fileContent")),
+                                ),
+                            ),
+                            hostTool(
+                                "files.copy",
+                                "Copy a workspace file (from -> to)",
+                                "files.write:workspace",
+                                listOf(
+                                    action(
+                                        "host",
+                                        "name" to s("files.copy"),
+                                        "args" to JsonObject(mapOf("from" to argRef("from"), "to" to argRef("to"))),
+                                        "into" to s("copyResult"),
+                                    ),
+                                    action("set", "key" to s("result"), "value" to stateRef("copyResult")),
+                                ),
+                            ),
+                            hostTool(
+                                "files.move",
+                                "Move/rename a workspace file (from -> to)",
+                                "files.write:workspace",
+                                listOf(
+                                    action(
+                                        "host",
+                                        "name" to s("files.move"),
+                                        "args" to JsonObject(mapOf("from" to argRef("from"), "to" to argRef("to"))),
+                                        "into" to s("moveResult"),
+                                    ),
+                                    action("set", "key" to s("result"), "value" to stateRef("moveResult")),
+                                ),
+                            ),
+                            hostTool(
+                                "files.delete",
+                                "Delete a workspace file by path",
+                                "files.write:workspace",
+                                listOf(
+                                    action(
+                                        "host",
+                                        "name" to s("files.delete"),
+                                        "args" to JsonObject(mapOf("path" to argRef("path"))),
+                                        "into" to s("deleteResult"),
+                                    ),
+                                    action("set", "key" to s("result"), "value" to stateRef("deleteResult")),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+                put(
+                    "initialState",
+                    JsonObject(
+                        mapOf(
+                            "entries" to JsonArray(emptyList()),
+                            "fileContent" to s(""),
+                            "copyResult" to s(""),
+                            "moveResult" to s(""),
+                            "deleteResult" to s(""),
+                        ),
+                    ),
+                )
+                put("ui", ui)
+            }
         return finishPackage(obj)
     }
 
     private fun notesPackage(): String {
         val id = "notes-quick"
         val version = nextVersion(id, "minor")
-        val ui = node(
-            "column", children = listOf(
-                node("text", text = "Quick Notes", props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true))),
-                node("textField", id = "noteText", props = mapOf("hint" to s("Write a note..."))),
-                node(
-                    "row", children = listOf(
+        val ui =
+            node(
+                "column",
+                children =
+                    listOf(
                         node(
-                            "button", text = "Add note", onClick = listOf(
-                                action("append", "key" to s("notes"), "value" to inputRef("noteText")),
-                                action("set", "key" to s("input:noteText"), "value" to s("")),
-                                action("toast", "text" to s("Note added"))
-                            )
+                            "text",
+                            text = "Quick Notes",
+                            props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true)),
                         ),
+                        node("textField", id = "noteText", props = mapOf("hint" to s("Write a note..."))),
                         node(
-                            "button", text = "Clear all", onClick = listOf(
-                                action("clear", "key" to s("notes")),
-                                action("toast", "text" to s("Notes cleared"))
-                            )
-                        )
-                    )
-                ),
-                node("list", id = "notesList", props = mapOf("itemsState" to s("notes"), "emptyText" to s("No notes yet.")))
+                            "row",
+                            children =
+                                listOf(
+                                    node(
+                                        "button",
+                                        text = "Add note",
+                                        onClick =
+                                            listOf(
+                                                action("append", "key" to s("notes"), "value" to inputRef("noteText")),
+                                                action("set", "key" to s("input:noteText"), "value" to s("")),
+                                                action("toast", "text" to s("Note added")),
+                                            ),
+                                    ),
+                                    node(
+                                        "button",
+                                        text = "Clear all",
+                                        onClick =
+                                            listOf(
+                                                action("clear", "key" to s("notes")),
+                                                action("toast", "text" to s("Notes cleared")),
+                                            ),
+                                    ),
+                                ),
+                        ),
+                        node("list", id = "notesList", props = mapOf("itemsState" to s("notes"), "emptyText" to s("No notes yet."))),
+                    ),
             )
-        )
-        val obj = LinkedHashMap<String, JsonValue>().apply {
-            put("id", s(id)); put("name", s("Quick Notes")); put("version", s(version))
-            put("coreApi", s(">=1.0.0,<2.0.0"))
-            put("description", s("Capture and list short notes. State persists on disk between restarts."))
-            put("permissions", JsonArray(listOf("ui.render", "state.persist").map { s(it) }))
-            put("tools", JsonArray(emptyList()))
-            put("initialState", JsonObject(mapOf("notes" to JsonArray(emptyList()), "input:noteText" to s(""))))
-            put("ui", ui)
-        }
+        val obj =
+            LinkedHashMap<String, JsonValue>().apply {
+                put("id", s(id))
+                put("name", s("Quick Notes"))
+                put("version", s(version))
+                put("coreApi", s(">=1.0.0,<2.0.0"))
+                put("description", s("Capture and list short notes. State persists on disk between restarts."))
+                put("permissions", JsonArray(listOf("ui.render", "state.persist").map { s(it) }))
+                put("tools", JsonArray(emptyList()))
+                put("initialState", JsonObject(mapOf("notes" to JsonArray(emptyList()), "input:noteText" to s(""))))
+                put("ui", ui)
+            }
         return finishPackage(obj)
     }
 
     private fun calculatorPackage(): String {
         val id = "calculator-lite"
         val version = nextVersion(id, "minor")
-        fun digitBtn(label: String, expr: String) = node(
-            "button", text = label, onClick = listOf(action("append", "key" to s("expr"), "value" to s(expr)))
+
+        fun digitBtn(
+            label: String,
+            expr: String,
+        ) = node(
+            "button",
+            text = label,
+            onClick = listOf(action("append", "key" to s("expr"), "value" to s(expr))),
         )
-        val rows = listOf(
-            listOf("7" to "7", "8" to "8", "9" to "9", "/" to "/"),
-            listOf("4" to "4", "5" to "5", "6" to "6", "*" to "*"),
-            listOf("1" to "1", "2" to "2", "3" to "3", "-" to "-"),
-            listOf("0" to "0", "." to ".", "(" to "(", ")" to ")"),
-            listOf("+" to "+")
-        )
-        val children = mutableListOf<JsonValue>(
-            node("text", text = "Calculator", props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true))),
-            node("text", id = "exprDisplay", props = mapOf("bindState" to s("expr"))),
-            node("text", id = "resultDisplay", props = mapOf("bindState" to s("display"), "bold" to com.almushrea.selfdev.json.JsonBool(true)))
-        )
+        val rows =
+            listOf(
+                listOf("7" to "7", "8" to "8", "9" to "9", "/" to "/"),
+                listOf("4" to "4", "5" to "5", "6" to "6", "*" to "*"),
+                listOf("1" to "1", "2" to "2", "3" to "3", "-" to "-"),
+                listOf("0" to "0", "." to ".", "(" to "(", ")" to ")"),
+                listOf("+" to "+"),
+            )
+        val children =
+            mutableListOf<JsonValue>(
+                node("text", text = "Calculator", props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true))),
+                node("text", id = "exprDisplay", props = mapOf("bindState" to s("expr"))),
+                node(
+                    "text",
+                    id = "resultDisplay",
+                    props = mapOf("bindState" to s("display"), "bold" to com.almushrea.selfdev.json.JsonBool(true)),
+                ),
+            )
         rows.forEach { row ->
             children.add(node("row", children = row.map { (label, expr) -> digitBtn(label, expr) }))
         }
         children.add(
             node(
-                "row", children = listOf(
-                    node(
-                        "button", text = "=", onClick = listOf(
-                            toolCall("calc.evaluate", mapOf("expr" to stateRef("expr")))
-                        )
-                    ),
-                    node(
-                        "button", text = "Clear", onClick = listOf(
-                            action("set", "key" to s("expr"), "value" to s("")),
-                            action("set", "key" to s("display"), "value" to s("0"))
-                        )
-                    )
-                )
-            )
-        )
-        val obj = LinkedHashMap<String, JsonValue>().apply {
-            put("id", s(id)); put("name", s("Calculator Lite")); put("version", s(version))
-            put("coreApi", s(">=1.0.0,<2.0.0"))
-            put("description", s("Safe arithmetic calculator (+ − × ÷, parentheses) via the calc.eval host primitive."))
-            put("permissions", JsonArray(listOf("ui.render", "calc.eval", "state.persist").map { s(it) }))
-            put(
-                "tools", JsonArray(
+                "row",
+                children =
                     listOf(
-                        hostTool(
-                            "calc.evaluate", "Evaluate an arithmetic expression (expr) into state 'display'", "calc.eval",
-                            listOf(
-                                action("host", "name" to s("calc.eval"), "args" to JsonObject(mapOf("expr" to argRef("expr"))), "into" to s("display")),
-                                action("set", "key" to s("result"), "value" to stateRef("display"))
-                            )
-                        )
-                    )
+                        node(
+                            "button",
+                            text = "=",
+                            onClick =
+                                listOf(
+                                    toolCall("calc.evaluate", mapOf("expr" to stateRef("expr"))),
+                                ),
+                        ),
+                        node(
+                            "button",
+                            text = "Clear",
+                            onClick =
+                                listOf(
+                                    action("set", "key" to s("expr"), "value" to s("")),
+                                    action("set", "key" to s("display"), "value" to s("0")),
+                                ),
+                        ),
+                    ),
+            ),
+        )
+        val obj =
+            LinkedHashMap<String, JsonValue>().apply {
+                put("id", s(id))
+                put("name", s("Calculator Lite"))
+                put("version", s(version))
+                put("coreApi", s(">=1.0.0,<2.0.0"))
+                put("description", s("Safe arithmetic calculator (+ − × ÷, parentheses) via the calc.eval host primitive."))
+                put("permissions", JsonArray(listOf("ui.render", "calc.eval", "state.persist").map { s(it) }))
+                put(
+                    "tools",
+                    JsonArray(
+                        listOf(
+                            hostTool(
+                                "calc.evaluate",
+                                "Evaluate an arithmetic expression (expr) into state 'display'",
+                                "calc.eval",
+                                listOf(
+                                    action(
+                                        "host",
+                                        "name" to s("calc.eval"),
+                                        "args" to JsonObject(mapOf("expr" to argRef("expr"))),
+                                        "into" to s("display"),
+                                    ),
+                                    action("set", "key" to s("result"), "value" to stateRef("display")),
+                                ),
+                            ),
+                        ),
+                    ),
                 )
-            )
-            put("initialState", JsonObject(mapOf("expr" to s(""), "display" to s("0"))))
-            put("ui", node("column", children = children))
-        }
+                put("initialState", JsonObject(mapOf("expr" to s(""), "display" to s("0"))))
+                put("ui", node("column", children = children))
+            }
         return finishPackage(obj)
     }
 
@@ -605,33 +835,52 @@ class SelfDevelopmentAgent(
         val id = "custom-$slug"
         val version = nextVersion(id, "patch")
         val title = request.trim().replace(Regex("\\s+"), " ").take(60)
-        val obj = LinkedHashMap<String, JsonValue>().apply {
-            put("id", s(id)); put("name", s("Custom: $title")); put("version", s(version))
-            put("coreApi", s(">=1.0.0,<2.0.0"))
-            put("description", s("Generated page from your request: $title"))
-            put("permissions", JsonArray(listOf(s("ui.render"))))
-            put("tools", JsonArray(emptyList()))
-            put("initialState", JsonObject(mapOf("title" to s(title))))
-            put(
-                "ui", node(
-                    "column", children = listOf(
-                        node("text", text = title, props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true))),
-                        node("text", text = "Generated by the Self-Development Agent inside the installed app — no APK reinstall was needed."),
-                        node("button", text = "Done", onClick = listOf(action("toast", "text" to s("Done"))))
-                    )
+        val obj =
+            LinkedHashMap<String, JsonValue>().apply {
+                put("id", s(id))
+                put("name", s("Custom: $title"))
+                put("version", s(version))
+                put("coreApi", s(">=1.0.0,<2.0.0"))
+                put("description", s("Generated page from your request: $title"))
+                put("permissions", JsonArray(listOf(s("ui.render"))))
+                put("tools", JsonArray(emptyList()))
+                put("initialState", JsonObject(mapOf("title" to s(title))))
+                put(
+                    "ui",
+                    node(
+                        "column",
+                        children =
+                            listOf(
+                                node(
+                                    "text",
+                                    text = title,
+                                    props = mapOf("size" to s("title"), "bold" to com.almushrea.selfdev.json.JsonBool(true)),
+                                ),
+                                node(
+                                    "text",
+                                    text = "Generated by the Self-Development Agent inside the installed app — no APK reinstall was needed.",
+                                ),
+                                node("button", text = "Done", onClick = listOf(action("toast", "text" to s("Done")))),
+                            ),
+                    ),
                 )
-            )
-        }
+            }
         return finishPackage(obj)
     }
 
-    private fun modifiedPackage(request: String, featureId: String): String {
-        val record = registry.feature(featureId)
-            ?: return customPagePackage(request)
-        val latest = record.sortedVersions().firstOrNull()
-            ?: return customPagePackage(request)
-        val loadedPkg = registry.loadAndVerify(featureId, latest.versionRaw).first
-            ?: return customPagePackage(request)
+    private fun modifiedPackage(
+        request: String,
+        featureId: String,
+    ): String {
+        val record =
+            registry.feature(featureId)
+                ?: return customPagePackage(request)
+        val latest =
+            record.sortedVersions().firstOrNull()
+                ?: return customPagePackage(request)
+        val loadedPkg =
+            registry.loadAndVerify(featureId, latest.versionRaw).first
+                ?: return customPagePackage(request)
         val pkg = loadedPkg
         val raw = pkg.rawObject ?: return customPagePackage(request)
         val copy = deepCopyMutable(JsonObject(raw)) as JsonObject
@@ -647,7 +896,10 @@ class SelfDevelopmentAgent(
         return MiniJson.stringify(JsonObject(m), pretty = true)
     }
 
-    private fun retitleFirstText(node: JsonValue, newText: String): JsonValue {
+    private fun retitleFirstText(
+        node: JsonValue,
+        newText: String,
+    ): JsonValue {
         val obj = node.asObjectOrNull() ?: return node
         val m = LinkedHashMap(obj)
         if (m.containsKey("text")) {
@@ -657,13 +909,16 @@ class SelfDevelopmentAgent(
         val children = (m["children"] as? JsonArray)?.items
         if (children != null) {
             var replaced = false
-            val newChildren = children.map { child ->
-                if (replaced) child else {
-                    val r = retitleFirstText(child, newText)
-                    if (r != child) replaced = true
-                    r
+            val newChildren =
+                children.map { child ->
+                    if (replaced) {
+                        child
+                    } else {
+                        val r = retitleFirstText(child, newText)
+                        if (r != child) replaced = true
+                        r
+                    }
                 }
-            }
             if (replaced) {
                 m["children"] = JsonArray(newChildren)
                 return JsonObject(m)
@@ -672,18 +927,20 @@ class SelfDevelopmentAgent(
         return node
     }
 
-    private fun deepCopyMutable(v: JsonValue): JsonValue = when (v) {
-        is JsonObject -> JsonObject(v.entries.mapValues { deepCopyMutable(it.value) })
-        is JsonArray -> JsonArray(v.items.map { deepCopyMutable(it) })
-        else -> v
-    }
+    private fun deepCopyMutable(v: JsonValue): JsonValue =
+        when (v) {
+            is JsonObject -> JsonObject(v.entries.mapValues { deepCopyMutable(it.value) })
+            is JsonArray -> JsonArray(v.items.map { deepCopyMutable(it) })
+            else -> v
+        }
 
     private fun slugify(request: String): String {
-        val words = request.lowercase()
-            .replace(Regex("[^a-z0-9\\s-]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .take(4)
+        val words =
+            request.lowercase()
+                .replace(Regex("[^a-z0-9\\s-]"), " ")
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .take(4)
         val slug = words.joinToString("-").trim('-').take(40).trim('-')
         if (slug.isNotBlank()) return slug
         val fallback = "[a-z0-9]".toRegex().findAll(request).count()
@@ -697,16 +954,20 @@ class SelfDevelopmentAgent(
         val runtime = DynamicRuntime(pkg, WorkspaceHostPrimitives(workspace))
         notes.add("runtime instantiated; initial state keys=${pkg.initialState.keys.joinToString(",")}")
         for (tool in pkg.tools) {
-            val benign = when (tool.permission) {
-                "calc.eval" -> mapOf("expr" to "1+1")
-                else -> mapOf("path" to "", "from" to "", "to" to "", "filter" to "", "sort" to "asc")
-            }
+            val benign =
+                when (tool.permission) {
+                    "calc.eval" -> mapOf("expr" to "1+1")
+                    else -> mapOf("path" to "", "from" to "", "to" to "", "filter" to "", "sort" to "asc")
+                }
             val effects = runtime.invokeTool(tool.name, benign)
             val faults = effects.filterIsInstance<com.almushrea.selfdev.runtime.Effect.Fault>()
             val out = effects.filterIsInstance<com.almushrea.selfdev.runtime.Effect.ToolOutput>().firstOrNull()
             notes.add(
-                if (faults.isEmpty()) "tool '${tool.name}' ok -> ${out?.value ?: "?"}".take(160)
-                else "tool '${tool.name}' fault: ${faults.joinToString("; ") { it.message }}"
+                if (faults.isEmpty()) {
+                    "tool '${tool.name}' ok -> ${out?.value ?: "?"}".take(160)
+                } else {
+                    "tool '${tool.name}' fault: ${faults.joinToString("; ") { it.message }}"
+                },
             )
         }
         return notes

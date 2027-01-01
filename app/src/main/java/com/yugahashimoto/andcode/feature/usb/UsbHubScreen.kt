@@ -35,13 +35,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.almushrea.selfdev.security.AuditLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * USB Hub: the user-facing view of the central [UsbCoreService] — the same
@@ -94,16 +94,17 @@ fun UsbHubScreen(onBack: () -> Unit) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
             )
-        }
+        },
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
         ) {
             UsbHubIntro()
 
@@ -133,19 +134,22 @@ private fun UsbHubIntro() {
             "service the guest agent uses via MCP (usb_devices, usb_open, " +
             "transfers, streaming sessions). Permission is per device and " +
             "granted through the Android system dialog.",
-        style = MaterialTheme.typography.bodyMedium
+        style = MaterialTheme.typography.bodyMedium,
     )
     Spacer(Modifier.height(12.dp))
 }
 
 /** "Connected devices" heading with the manual refresh action. */
 @Composable
-private fun UsbDevicesHeader(busy: Boolean, onRefresh: () -> Unit) {
+private fun UsbDevicesHeader(
+    busy: Boolean,
+    onRefresh: () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             "Connected devices",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
         )
         Button(onClick = { onRefresh() }, enabled = !busy) { Text("Refresh") }
     }
@@ -166,7 +170,7 @@ private fun UsbDevicesSection(
     } else if (devices.isEmpty()) {
         Text(
             "No USB devices detected. Connect a device (USB-C/OTG) and tap Refresh.",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
         )
     } else {
         devices.forEach { device ->
@@ -191,14 +195,15 @@ private fun UsbDeviceCard(
     onAct: (() -> Unit) -> Unit,
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 device.productName.ifBlank { device.deviceName },
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall,
             )
             Text(
                 "${device.manufacturerName} · " +
@@ -206,9 +211,9 @@ private fun UsbDeviceCard(
                     " · class %02x/%02x/%02x".format(
                         device.deviceClass,
                         device.deviceSubclass,
-                        device.deviceProtocol
+                        device.deviceProtocol,
                     ),
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
             Text(
                 "Profile: ${device.profileName} (${device.profileId}) · " +
@@ -217,7 +222,7 @@ private fun UsbDeviceCard(
                     "${device.bulkOutCount}out, interrupt " +
                     "${device.interruptInCount}in/${device.interruptOutCount}out" +
                     if (device.isocCount > 0) ", isochronous ${device.isocCount}" else "",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
             device.serialNumber?.let { serial ->
                 Text("Serial: $serial", style = MaterialTheme.typography.bodySmall)
@@ -228,7 +233,7 @@ private fun UsbDeviceCard(
                 } else {
                     "Permission: not granted (needed to open)"
                 },
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
             UsbDeviceActions(
                 device = device,
@@ -256,18 +261,20 @@ private fun UsbDeviceActions(
                 onClick = {
                     onAct {
                         UsbCoreService.requestPermission(
-                            context, device.deviceName, 120_000L
+                            context,
+                            device.deviceName,
+                            120_000L,
                         )
                     }
                 },
-                enabled = !busy
+                enabled = !busy,
             ) {
                 Text("Request permission")
             }
         } else if (session == null) {
             Button(
                 onClick = { onAct { UsbCoreService.open(context, device.deviceName) } },
-                enabled = !busy
+                enabled = !busy,
             ) {
                 Text("Open session")
             }
@@ -275,13 +282,14 @@ private fun UsbDeviceActions(
             Text(
                 "Session ${session.sessionId} open",
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier
-                    .weight(1f)
-                    .align(Alignment.CenterVertically)
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .align(Alignment.CenterVertically),
             )
             TextButton(
                 onClick = { onAct { UsbCoreService.close(session.sessionId) } },
-                enabled = !busy
+                enabled = !busy,
             ) {
                 Text("Close")
             }
@@ -303,7 +311,7 @@ private fun UsbSessionsSection(
         Text(
             "No open USB sessions. The agent opens them via usb_open; " +
                 "you can open one above.",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
         )
     } else {
         sessions.forEach { session ->
@@ -320,32 +328,34 @@ private fun UsbSessionCard(
     onAct: (() -> Unit) -> Unit,
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 "${session.sessionId} · %04x:%04x".format(
-                    session.vendorId, session.productId
+                    session.vendorId,
+                    session.productId,
                 ),
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall,
             )
             Text(
                 "Claimed interfaces: ${session.claimedInterfaces.joinToString()} · " +
                     "reader: ${if (session.readerRunning) "running on ep ${session.readerEndpoint}" else "stopped"}",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
             Text(
                 "RX ${session.rxTotalBytes} B (buffered ${session.rxBufferedBytes}) · " +
                     "TX ${session.txTotalBytes} B · dropped ${session.droppedBytes} B",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
             session.lastError?.let { error ->
                 Text(
                     "Last error: $error",
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
                 )
             }
             Row {
@@ -354,14 +364,14 @@ private fun UsbSessionCard(
                         onClick = {
                             onAct { UsbCoreService.sessionStop(session.sessionId) }
                         },
-                        enabled = !busy
+                        enabled = !busy,
                     ) {
                         Text("Stop reader")
                     }
                 }
                 TextButton(
                     onClick = { onAct { UsbCoreService.close(session.sessionId) } },
-                    enabled = !busy
+                    enabled = !busy,
                 ) {
                     Text("Close session")
                 }
@@ -381,14 +391,14 @@ private fun UsbAuditSection(auditLines: List<String>) {
             if (auditLines.isEmpty()) {
                 Text(
                     "No external-environment calls recorded yet.",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
                 )
             } else {
                 auditLines.forEach { line ->
                     Text(
                         line,
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
                     )
                 }
             }
@@ -397,25 +407,25 @@ private fun UsbAuditSection(auditLines: List<String>) {
 }
 
 /** Reads devices, sessions and audit lines off the IO dispatcher. */
-private fun loadUsbHubSnapshot(
-    context: Context
-): Triple<List<UsbDeviceSnapshot>, List<UsbSessionSnapshot>, List<String>> {
+private fun loadUsbHubSnapshot(context: Context): Triple<List<UsbDeviceSnapshot>, List<UsbSessionSnapshot>, List<String>> {
     val auditFile = File(context.filesDir, "external-env/audit.log")
-    val lines = runCatching {
-        if (auditFile.isFile) {
-            AuditLog(auditFile).readAll().takeLast(AUDIT_VISIBLE_LINES).map { entry ->
-                val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
-                    .format(Date(entry.ts))
-                "$time  ${entry.event}  ${entry.detail}"
+    val lines =
+        runCatching {
+            if (auditFile.isFile) {
+                AuditLog(auditFile).readAll().takeLast(AUDIT_VISIBLE_LINES).map { entry ->
+                    val time =
+                        SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                            .format(Date(entry.ts))
+                    "$time  ${entry.event}  ${entry.detail}"
+                }
+            } else {
+                emptyList()
             }
-        } else {
-            emptyList()
-        }
-    }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList())
     return Triple(
         UsbCoreService.discoverSnapshots(context),
         UsbCoreService.sessionSnapshots(),
-        lines
+        lines,
     )
 }
 

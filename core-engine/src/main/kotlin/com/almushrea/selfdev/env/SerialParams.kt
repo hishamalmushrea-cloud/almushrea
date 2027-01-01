@@ -14,7 +14,7 @@ data class SerialLineParams(
     val baudRate: Int = 115200,
     val dataBits: Int = 8,
     val stopBits: String = "1",
-    val parity: String = "none"
+    val parity: String = "none",
 )
 
 fun parseSerialParams(args: Map<String, JsonValue>): SerialLineParams {

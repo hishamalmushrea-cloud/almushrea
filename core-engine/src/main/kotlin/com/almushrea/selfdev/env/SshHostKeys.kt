@@ -13,7 +13,6 @@ import java.util.Base64
  * so unknown/changed-host handling is unit-testable without a network.
  */
 object SshFingerprints {
-
     /**
      * SHA256 fingerprint, OpenSSH style (base64, unpadded) for RSA keys —
      * byte-compatible with `ssh-keygen` / `SHA256:` host fingerprints. For
@@ -32,6 +31,7 @@ object SshFingerprints {
 
     fun rsaFingerprint(key: RSAPublicKey): String {
         val out = ByteArrayOutputStream()
+
         fun writeString(value: ByteArray) {
             out.write((value.size ushr 24) and 0xFF)
             out.write((value.size ushr 16) and 0xFF)
@@ -46,13 +46,15 @@ object SshFingerprints {
         return Base64.getEncoder().withoutPadding().encodeToString(digest)
     }
 
-    fun normalize(value: String): String =
-        value.trim().removePrefix("SHA256:").trimEnd('=')
+    fun normalize(value: String): String = value.trim().removePrefix("SHA256:").trimEnd('=')
 
-    fun matches(actual: String, expected: String): Boolean =
+    fun matches(
+        actual: String,
+        expected: String,
+    ): Boolean =
         MessageDigest.isEqual(
             normalize(actual).toByteArray(Charsets.US_ASCII),
-            normalize(expected).toByteArray(Charsets.US_ASCII)
+            normalize(expected).toByteArray(Charsets.US_ASCII),
         )
 }
 
@@ -70,7 +72,7 @@ enum class HostKeyDecision {
     KNOWN_MISMATCH,
 
     /** No stored fingerprint yet: accept and remember (trust on first use). */
-    FIRST_USE
+    FIRST_USE,
 }
 
 /**
@@ -79,8 +81,10 @@ enum class HostKeyDecision {
  * this text in app-private storage; parsing/decisions live here.
  */
 object KnownSshHosts {
-
-    fun key(host: String, port: Int): String = host.trim().lowercase() + ":" + port
+    fun key(
+        host: String,
+        port: Int,
+    ): String = host.trim().lowercase() + ":" + port
 
     fun parse(text: String): MutableMap<String, String> {
         val out = mutableMapOf<String, String>()
@@ -107,7 +111,7 @@ object KnownSshHosts {
         host: String,
         port: Int,
         actualFingerprint: String,
-        expectedFingerprint: String?
+        expectedFingerprint: String?,
     ): HostKeyDecision {
         if (expectedFingerprint != null) {
             return if (SshFingerprints.matches(actualFingerprint, expectedFingerprint)) {
@@ -129,7 +133,7 @@ object KnownSshHosts {
         stored: MutableMap<String, String>,
         host: String,
         port: Int,
-        actualFingerprint: String
+        actualFingerprint: String,
     ): MutableMap<String, String> {
         stored[key(host, port)] = SshFingerprints.normalize(actualFingerprint)
         return stored

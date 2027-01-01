@@ -11,12 +11,9 @@ import com.hoho.android.usbserial.driver.UsbSerialProber
  * stub if that ever becomes necessary).
  */
 class UsbSerialProberCompat {
-
     private val prober: UsbSerialProber = UsbSerialProber.getDefaultProber()
 
-    fun findAllDrivers(manager: UsbManager): List<UsbSerialDriver> =
-        prober.findAllDrivers(manager)
+    fun findAllDrivers(manager: UsbManager): List<UsbSerialDriver> = prober.findAllDrivers(manager)
 
-    fun probeDevice(device: UsbDevice): UsbSerialDriver? =
-        prober.probeDevice(device)
+    fun probeDevice(device: UsbDevice): UsbSerialDriver? = prober.probeDevice(device)
 }

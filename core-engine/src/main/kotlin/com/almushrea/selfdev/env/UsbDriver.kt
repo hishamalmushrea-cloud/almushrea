@@ -30,7 +30,7 @@ enum class UsbDriverStatus {
     BLOCKED_NATIVE,
 
     /** Support requires a privileged backend (Root/Shizuku) not present in this build. */
-    BLOCKED_PRIVILEGE
+    BLOCKED_PRIVILEGE,
 }
 
 data class UsbDriverDescriptor(
@@ -45,23 +45,26 @@ data class UsbDriverDescriptor(
     val lifecycle: String,
     val notes: String,
     /** Endpoint kinds the handler needs present on the device to operate. */
-    val requiredEndpoints: List<EndpointKind> = emptyList()
+    val requiredEndpoints: List<EndpointKind> = emptyList(),
 )
 
 enum class EndpointKind {
-    BULK_IN, BULK_OUT, INTERRUPT_IN, INTERRUPT_OUT
+    BULK_IN,
+    BULK_OUT,
+    INTERRUPT_IN,
+    INTERRUPT_OUT,
 }
 
 /** Pure endpoint snapshot (address/direction/type) used for capability math. */
 data class EndpointInfo(
     val address: Int,
     val kind: EndpointKind,
-    val maxPacketSize: Int = 0
+    val maxPacketSize: Int = 0,
 )
 
 fun missingEndpointRequirements(
     driver: UsbProtocolDriver,
-    endpoints: List<EndpointInfo>
+    endpoints: List<EndpointInfo>,
 ): List<EndpointKind> {
     val present = endpoints.map { it.kind }.toSet()
     return driver.descriptor.requiredEndpoints.filter { it !in present }
@@ -70,7 +73,7 @@ fun missingEndpointRequirements(
 /** Operations actually runnable on this device instance (empty when blocked). */
 fun availableOperations(
     driver: UsbProtocolDriver,
-    endpoints: List<EndpointInfo>
+    endpoints: List<EndpointInfo>,
 ): List<String> =
     if (missingEndpointRequirements(driver, endpoints).isEmpty()) {
         driver.descriptor.operations
@@ -92,155 +95,222 @@ private fun profileDriver(
     operations: List<String>,
     lifecycle: String,
     notes: String,
-    requiredEndpoints: List<EndpointKind> = emptyList()
-): UsbProtocolDriver = object : UsbProtocolDriver {
-    override val descriptor = UsbDriverDescriptor(
-        id, displayName, profileId, status, operations, lifecycle, notes,
-        requiredEndpoints
+    requiredEndpoints: List<EndpointKind> = emptyList(),
+): UsbProtocolDriver =
+    object : UsbProtocolDriver {
+        override val descriptor =
+            UsbDriverDescriptor(
+                id,
+                displayName,
+                profileId,
+                status,
+                operations,
+                lifecycle,
+                notes,
+                requiredEndpoints,
+            )
+
+        override fun matches(info: UsbIdInfo): Boolean = UsbDriverRegistry.match(info).id == profileId
+    }
+
+private val SERIAL_OPS =
+    listOf(
+        "serial_ports",
+        "serial_open",
+        "serial_configure",
+        "serial_read",
+        "serial_write",
+        "serial_close",
     )
-
-    override fun matches(info: UsbIdInfo): Boolean =
-        UsbDriverRegistry.match(info).id == profileId
-}
-
-private val SERIAL_OPS = listOf(
-    "serial_ports", "serial_open", "serial_configure",
-    "serial_read", "serial_write", "serial_close"
-)
 private const val SERIAL_LIFECYCLE =
     "attached via UsbDriverManager (serial_open/driver_attach) on a core session; " +
         "detach closes the port; one driver per session (conflicts refused)"
 private val BULK_RW = listOf(EndpointKind.BULK_IN, EndpointKind.BULK_OUT)
-private val FLIPPER_OPS = listOf(
-    "flipper_ping", "flipper_device_info", "flipper_protobuf_version",
-    "flipper_storage_info", "flipper_storage_list", "flipper_storage_stat",
-    "flipper_storage_read"
-)
+private val FLIPPER_OPS =
+    listOf(
+        "flipper_ping",
+        "flipper_device_info",
+        "flipper_protobuf_version",
+        "flipper_storage_info",
+        "flipper_storage_list",
+        "flipper_storage_stat",
+        "flipper_storage_read",
+    )
 
 object UsbDrivers {
-
-    val drivers: List<UsbProtocolDriver> = listOf(
-        profileDriver(
-            "serial-cdc", "USB serial — CDC-ACM", "cdc-serial",
-            UsbDriverStatus.IMPLEMENTED, SERIAL_OPS, SERIAL_LIFECYCLE,
-            "CDC-ACM setLineCoding/DTR/RTS via usb-serial-for-android (Apache-2.0: " +
-                "mik3y/usb-serial-for-android). Covers most native-USB serial devices.",
-            BULK_RW
-        ),
-        profileDriver(
-            "serial-arduino", "USB serial — Arduino native USB", "arduino",
-            UsbDriverStatus.IMPLEMENTED, SERIAL_OPS, SERIAL_LIFECYCLE,
-            "Arduino boards with native USB present as CDC-ACM; handled by the CDC " +
-                "driver inside usb-serial-for-android.",
-            BULK_RW
-        ),
-        profileDriver(
-            "serial-esp32", "USB serial — ESP32 native USB", "esp32-native-usb",
-            UsbDriverStatus.IMPLEMENTED, SERIAL_OPS, SERIAL_LIFECYCLE,
-            "ESP32-S2/S3/P4 native USB CDC ports via the library's CDC driver. " +
-                "(UART-bridge chips on dev boards match serial-ftdi/cp210x/ch34x.)",
-            BULK_RW
-        ),
-        profileDriver(
-            "serial-ftdi", "USB serial — FTDI", "ftdi-serial",
-            UsbDriverStatus.IMPLEMENTED, SERIAL_OPS, SERIAL_LIFECYCLE,
-            "FTDI MPSSE-uart mode (reset, baud divisor, latencies, flow control) " +
-                "implemented by usb-serial-for-android's FtdiSerialDriver.",
-            BULK_RW
-        ),
-        profileDriver(
-            "serial-cp210x", "USB serial — CP210x", "cp210x-serial",
-            UsbDriverStatus.IMPLEMENTED, SERIAL_OPS, SERIAL_LIFECYCLE,
-            "Silicon Labs CP210x vendor control protocol via Cp2102SerialDriver " +
-                "in usb-serial-for-android.",
-            BULK_RW
-        ),
-        profileDriver(
-            "serial-ch34x", "USB serial — CH34x", "ch34x-serial",
-            UsbDriverStatus.IMPLEMENTED, SERIAL_OPS, SERIAL_LIFECYCLE,
-            "WCH CH340/CH341/CH9102 register protocol via Ch34xSerialDriver in " +
-                "usb-serial-for-android.",
-            BULK_RW
-        ),
-        profileDriver(
-            "hid", "USB HID", "hid",
-            UsbDriverStatus.IMPLEMENTED,
-            listOf("hid_inspect", "hid_read", "hid_write", "hid_get_report", "hid_set_report"),
-            "session-bound: claim the HID interface, then interrupt/control reports",
-            "Report-descriptor parsing (pure, in :core-engine) + interrupt IN reads " +
-                "via the core session reader + GET/SET_REPORT control transfers. " +
-                "Sizes are validated against the parsed descriptor when known."
-        ),
-        profileDriver(
-            "mtp", "MTP/PTP (subset)", "mtp",
-            UsbDriverStatus.IMPLEMENTED,
-            listOf(
-                "mtp_open", "mtp_storage", "mtp_list", "mtp_info", "mtp_pull",
-                "mtp_push", "mtp_close"
+    val drivers: List<UsbProtocolDriver> =
+        listOf(
+            profileDriver(
+                "serial-cdc",
+                "USB serial — CDC-ACM",
+                "cdc-serial",
+                UsbDriverStatus.IMPLEMENTED,
+                SERIAL_OPS,
+                SERIAL_LIFECYCLE,
+                "CDC-ACM setLineCoding/DTR/RTS via usb-serial-for-android (Apache-2.0: " +
+                    "mik3y/usb-serial-for-android). Covers most native-USB serial devices.",
+                BULK_RW,
             ),
-            "attached via UsbDriverManager (mtp_open/driver_attach): claims the " +
-                "class-06 interface and opens one MTP session per core session",
-            "Implemented over raw bulk transfers (pure protocol in :core-engine): " +
-                "OpenSession, GetStorageIDs, GetObjectHandles, GetObjectInfo, " +
-                "GetObject (streamed to a workspace file, size-verified), " +
-                "SendObjectInfo+SendObject (streamed push), CloseSession. " +
-                "Transaction ids are verified; failed pulls delete the partial file.",
-            BULK_RW
-        ),
-        profileDriver(
-            "rtl-sdr", "RTL-SDR (RTL2832U)", "rtl-sdr",
-            UsbDriverStatus.BLOCKED_NATIVE, emptyList(),
-            "none — no handler in this build",
-            "Needs the native librtlsdr stack on a libusb-style Android backend " +
-                "(JNI + NDK build, none available in this environment). Detection " +
-                "and bulk-endpoint inventory work today via usb_devices/usb_inspect; " +
-                "tuning and IQ streaming do not exist yet and are not faked."
-        ),
-        profileDriver(
-            "hackrf", "HackRF", "hackrf",
-            UsbDriverStatus.BLOCKED_NATIVE, emptyList(),
-            "none — no handler in this build",
-            "Needs native libhackrf on a libusb-style Android backend (JNI + NDK). " +
-                "Identification only today."
-        ),
-        profileDriver(
-            "flipper", "Flipper Zero", "flipper",
-            UsbDriverStatus.IMPLEMENTED, FLIPPER_OPS,
-            "attached via UsbDriverManager (driver_attach or flipper_* tools open " +
-                "the CDC serial port through the usb-serial library first)",
-            "Real Flipper RPC subset over the CDC serial port: delimited-protobuf " +
-                "framing (PB_Main), command-id matching, has_next streaming — " +
-                "system ping/device-info/protobuf-version and storage " +
-                "info/list/stat/read. Framing/session logic is unit-tested " +
-                "against a mock device; live-device behavior still needs " +
-                "hardware verification. Storage write/delete are future work."
-        ),
-        profileDriver(
-            "uvc", "UVC camera", "uvc-camera",
-            UsbDriverStatus.BLOCKED_NATIVE, emptyList(),
-            "none — no handler in this build",
-            "Needs a UVC stack (e.g. libuvc via JNI) and Android's public API has no " +
-                "isochronous transfers, which most UVC modes require. Identification only."
-        ),
-        profileDriver(
-            "mass-storage", "USB mass storage", "mass-storage",
-            UsbDriverStatus.IDENTIFICATION_ONLY, emptyList(),
-            "none — use Android-mounted volumes instead",
-            "Block-device access over raw USB would need SCSI + a filesystem parser; " +
-                "Android already mounts such volumes and exposes them through normal " +
-                "storage paths. No raw operations are offered."
-        ),
-        profileDriver(
-            "wifi-adapter", "USB Wi-Fi adapter", "wireless-adapter",
-            UsbDriverStatus.BLOCKED_PRIVILEGE,
-            listOf("wifi_backend_status", "wifi_interfaces"),
-            "status-only on stock Android; control needs a Root/Shizuku backend",
-            "Chipset/driver awareness is limited to VID/PID/class identification. " +
-                "Monitor mode, packet capture and injection require kernel driver " +
-                "support via a privileged backend that this build does not ship; " +
-                "the wifi_* tools report that honestly instead of pretending."
+            profileDriver(
+                "serial-arduino",
+                "USB serial — Arduino native USB",
+                "arduino",
+                UsbDriverStatus.IMPLEMENTED,
+                SERIAL_OPS,
+                SERIAL_LIFECYCLE,
+                "Arduino boards with native USB present as CDC-ACM; handled by the CDC " +
+                    "driver inside usb-serial-for-android.",
+                BULK_RW,
+            ),
+            profileDriver(
+                "serial-esp32",
+                "USB serial — ESP32 native USB",
+                "esp32-native-usb",
+                UsbDriverStatus.IMPLEMENTED,
+                SERIAL_OPS,
+                SERIAL_LIFECYCLE,
+                "ESP32-S2/S3/P4 native USB CDC ports via the library's CDC driver. " +
+                    "(UART-bridge chips on dev boards match serial-ftdi/cp210x/ch34x.)",
+                BULK_RW,
+            ),
+            profileDriver(
+                "serial-ftdi",
+                "USB serial — FTDI",
+                "ftdi-serial",
+                UsbDriverStatus.IMPLEMENTED,
+                SERIAL_OPS,
+                SERIAL_LIFECYCLE,
+                "FTDI MPSSE-uart mode (reset, baud divisor, latencies, flow control) " +
+                    "implemented by usb-serial-for-android's FtdiSerialDriver.",
+                BULK_RW,
+            ),
+            profileDriver(
+                "serial-cp210x",
+                "USB serial — CP210x",
+                "cp210x-serial",
+                UsbDriverStatus.IMPLEMENTED,
+                SERIAL_OPS,
+                SERIAL_LIFECYCLE,
+                "Silicon Labs CP210x vendor control protocol via Cp2102SerialDriver " +
+                    "in usb-serial-for-android.",
+                BULK_RW,
+            ),
+            profileDriver(
+                "serial-ch34x",
+                "USB serial — CH34x",
+                "ch34x-serial",
+                UsbDriverStatus.IMPLEMENTED,
+                SERIAL_OPS,
+                SERIAL_LIFECYCLE,
+                "WCH CH340/CH341/CH9102 register protocol via Ch34xSerialDriver in " +
+                    "usb-serial-for-android.",
+                BULK_RW,
+            ),
+            profileDriver(
+                "hid",
+                "USB HID",
+                "hid",
+                UsbDriverStatus.IMPLEMENTED,
+                listOf("hid_inspect", "hid_read", "hid_write", "hid_get_report", "hid_set_report"),
+                "session-bound: claim the HID interface, then interrupt/control reports",
+                "Report-descriptor parsing (pure, in :core-engine) + interrupt IN reads " +
+                    "via the core session reader + GET/SET_REPORT control transfers. " +
+                    "Sizes are validated against the parsed descriptor when known.",
+            ),
+            profileDriver(
+                "mtp",
+                "MTP/PTP (subset)",
+                "mtp",
+                UsbDriverStatus.IMPLEMENTED,
+                listOf(
+                    "mtp_open",
+                    "mtp_storage",
+                    "mtp_list",
+                    "mtp_info",
+                    "mtp_pull",
+                    "mtp_push",
+                    "mtp_close",
+                ),
+                "attached via UsbDriverManager (mtp_open/driver_attach): claims the " +
+                    "class-06 interface and opens one MTP session per core session",
+                "Implemented over raw bulk transfers (pure protocol in :core-engine): " +
+                    "OpenSession, GetStorageIDs, GetObjectHandles, GetObjectInfo, " +
+                    "GetObject (streamed to a workspace file, size-verified), " +
+                    "SendObjectInfo+SendObject (streamed push), CloseSession. " +
+                    "Transaction ids are verified; failed pulls delete the partial file.",
+                BULK_RW,
+            ),
+            profileDriver(
+                "rtl-sdr",
+                "RTL-SDR (RTL2832U)",
+                "rtl-sdr",
+                UsbDriverStatus.BLOCKED_NATIVE,
+                emptyList(),
+                "none — no handler in this build",
+                "Needs the native librtlsdr stack on a libusb-style Android backend " +
+                    "(JNI + NDK build, none available in this environment). Detection " +
+                    "and bulk-endpoint inventory work today via usb_devices/usb_inspect; " +
+                    "tuning and IQ streaming do not exist yet and are not faked.",
+            ),
+            profileDriver(
+                "hackrf",
+                "HackRF",
+                "hackrf",
+                UsbDriverStatus.BLOCKED_NATIVE,
+                emptyList(),
+                "none — no handler in this build",
+                "Needs native libhackrf on a libusb-style Android backend (JNI + NDK). " +
+                    "Identification only today.",
+            ),
+            profileDriver(
+                "flipper",
+                "Flipper Zero",
+                "flipper",
+                UsbDriverStatus.IMPLEMENTED,
+                FLIPPER_OPS,
+                "attached via UsbDriverManager (driver_attach or flipper_* tools open " +
+                    "the CDC serial port through the usb-serial library first)",
+                "Real Flipper RPC subset over the CDC serial port: delimited-protobuf " +
+                    "framing (PB_Main), command-id matching, has_next streaming — " +
+                    "system ping/device-info/protobuf-version and storage " +
+                    "info/list/stat/read. Framing/session logic is unit-tested " +
+                    "against a mock device; live-device behavior still needs " +
+                    "hardware verification. Storage write/delete are future work.",
+            ),
+            profileDriver(
+                "uvc",
+                "UVC camera",
+                "uvc-camera",
+                UsbDriverStatus.BLOCKED_NATIVE,
+                emptyList(),
+                "none — no handler in this build",
+                "Needs a UVC stack (e.g. libuvc via JNI) and Android's public API has no " +
+                    "isochronous transfers, which most UVC modes require. Identification only.",
+            ),
+            profileDriver(
+                "mass-storage",
+                "USB mass storage",
+                "mass-storage",
+                UsbDriverStatus.IDENTIFICATION_ONLY,
+                emptyList(),
+                "none — use Android-mounted volumes instead",
+                "Block-device access over raw USB would need SCSI + a filesystem parser; " +
+                    "Android already mounts such volumes and exposes them through normal " +
+                    "storage paths. No raw operations are offered.",
+            ),
+            profileDriver(
+                "wifi-adapter",
+                "USB Wi-Fi adapter",
+                "wireless-adapter",
+                UsbDriverStatus.BLOCKED_PRIVILEGE,
+                listOf("wifi_backend_status", "wifi_interfaces"),
+                "status-only on stock Android; control needs a Root/Shizuku backend",
+                "Chipset/driver awareness is limited to VID/PID/class identification. " +
+                    "Monitor mode, packet capture and injection require kernel driver " +
+                    "support via a privileged backend that this build does not ship; " +
+                    "the wifi_* tools report that honestly instead of pretending.",
+            ),
         )
-    )
 
     /** Driver serving a device's matched profile, or null for generic/unknown devices. */
     fun driverFor(info: UsbIdInfo): UsbProtocolDriver? {
@@ -261,7 +331,11 @@ object UsbDrivers {
  * from ERROR and resets to DETACHED). detach() is idempotent.
  */
 enum class DriverState {
-    DETACHED, ATTACHING, ATTACHED, DETACHING, ERROR
+    DETACHED,
+    ATTACHING,
+    ATTACHED,
+    DETACHING,
+    ERROR,
 }
 
 /** Live attachment resource (e.g. an open serial port). close() releases it. */
@@ -271,7 +345,7 @@ interface DriverHandle {
 
 class DriverAttachment(
     val driver: UsbProtocolDriver,
-    private val onAttach: () -> DriverHandle
+    private val onAttach: () -> DriverHandle,
 ) {
     var state: DriverState = DriverState.DETACHED
         private set
@@ -344,14 +418,17 @@ class SessionDriverGuard {
     private var current: DriverAttachment? = null
 
     @Synchronized
-    fun attach(driver: UsbProtocolDriver, onAttach: () -> DriverHandle): DriverAttachment {
+    fun attach(
+        driver: UsbProtocolDriver,
+        onAttach: () -> DriverHandle,
+    ): DriverAttachment {
         val existing = current
         if (existing != null && existing.isAttached()) {
             if (existing.driver.descriptor.id == driver.descriptor.id) return existing
             throw IllegalArgumentException(
                 "driver ${existing.driver.descriptor.id} is already attached to this " +
                     "session; detach it first (driver_detach) before attaching " +
-                    driver.descriptor.id
+                    driver.descriptor.id,
             )
         }
         val attachment = DriverAttachment(driver, onAttach)

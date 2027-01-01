@@ -29,31 +29,33 @@ import java.util.concurrent.TimeUnit
  * listing. Executed on HTTP handler threads, so blocking IO is fine here.
  */
 class NetworkTools(private val context: Context) {
-
     fun scan(): JsonValue {
-        val local = localIpv4()
-            ?: throw IllegalArgumentException("no IPv4 network interface found")
+        val local =
+            localIpv4()
+                ?: throw IllegalArgumentException("no IPv4 network interface found")
         val base = local.substringBeforeLast('.')
         val arp = arpTable()
         val probePorts = listOf(5555, 22, 80, 443, 8080, 8443, 53)
         val pool = Executors.newFixedThreadPool(48)
         try {
-            val futures = (1..254).map { last ->
-                val ip = "$base.$last"
-                pool.submit<List<Int>> {
-                    probePorts.filter { port -> isOpen(ip, port, 300) }
+            val futures =
+                (1..254).map { last ->
+                    val ip = "$base.$last"
+                    pool.submit<List<Int>> {
+                        probePorts.filter { port -> isOpen(ip, port, 300) }
+                    }
                 }
-            }
-            val hosts = futures.withIndex().mapNotNull { (index, future) ->
-                val ip = "$base.${index + 1}"
-                val open = runCatching { future.get(15, TimeUnit.SECONDS) }.getOrDefault(emptyList())
-                scanHostRow(ip, open, arp[ip])
-            }
+            val hosts =
+                futures.withIndex().mapNotNull { (index, future) ->
+                    val ip = "$base.${index + 1}"
+                    val open = runCatching { future.get(15, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+                    scanHostRow(ip, open, arp[ip])
+                }
             return JsonObject(
                 linkedMapOf<String, JsonValue>(
                     "localIp" to JsonString(local),
-                    "hosts" to JsonArray(hosts)
-                )
+                    "hosts" to JsonArray(hosts),
+                ),
             )
         } finally {
             pool.shutdownNow()
@@ -61,29 +63,38 @@ class NetworkTools(private val context: Context) {
     }
 
     /** Builds one scan result row, or null when the host showed nothing. */
-    private fun scanHostRow(ip: String, openPorts: List<Int>, mac: String?): JsonObject? {
+    private fun scanHostRow(
+        ip: String,
+        openPorts: List<Int>,
+        mac: String?,
+    ): JsonObject? {
         if (openPorts.isEmpty() && mac == null) return null
-        val fields = linkedMapOf<String, JsonValue>(
-            "ip" to JsonString(ip),
-            "openPorts" to JsonArray(openPorts.map { JsonNumber(it.toString()) }),
-        )
+        val fields =
+            linkedMapOf<String, JsonValue>(
+                "ip" to JsonString(ip),
+                "openPorts" to JsonArray(openPorts.map { JsonNumber(it.toString()) }),
+            )
         if (mac != null) fields["mac"] = JsonString(mac)
         return JsonObject(fields)
     }
 
-    fun portScan(host: String, portsArg: String): JsonValue {
+    fun portScan(
+        host: String,
+        portsArg: String,
+    ): JsonValue {
         val ports = parsePorts(portsArg)
         val pool = Executors.newFixedThreadPool(32)
         try {
             val futures = ports.map { port -> pool.submit<Pair<Int, Boolean>> { port to isOpen(host, port, 600) } }
-            val open = futures.mapNotNull { runCatching { it.get(20, TimeUnit.SECONDS) }.getOrNull() }
-                .filter { it.second }.map { it.first }.sorted()
+            val open =
+                futures.mapNotNull { runCatching { it.get(20, TimeUnit.SECONDS) }.getOrNull() }
+                    .filter { it.second }.map { it.first }.sorted()
             return JsonObject(
                 linkedMapOf<String, JsonValue>(
                     "host" to JsonString(host),
                     "openPorts" to JsonArray(open.map { JsonNumber(it.toString()) }),
-                    "scannedPorts" to JsonNumber(ports.size.toString())
-                )
+                    "scannedPorts" to JsonNumber(ports.size.toString()),
+                ),
             )
         } finally {
             pool.shutdownNow()
@@ -91,19 +102,20 @@ class NetworkTools(private val context: Context) {
     }
 
     fun ping(host: String): JsonValue {
-        val address = try {
-            InetAddress.getByName(host)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("unknown host: $host")
-        }
+        val address =
+            try {
+                InetAddress.getByName(host)
+            } catch (e: Exception) {
+                throw IllegalArgumentException("unknown host: $host")
+            }
         val started = System.currentTimeMillis()
         val reachable = runCatching { address.isReachable(2000) }.getOrDefault(false)
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "host" to JsonString(address.hostAddress ?: host),
                 "reachable" to JsonBool(reachable),
-                "latencyMs" to JsonNumber((System.currentTimeMillis() - started).toString())
-            )
+                "latencyMs" to JsonNumber((System.currentTimeMillis() - started).toString()),
+            ),
         )
     }
 
@@ -117,6 +129,7 @@ class NetworkTools(private val context: Context) {
         val targets = mutableListOf<String>()
         DatagramSocket().use { socket ->
             socket.broadcast = true
+
             fun sendTo(ip: String) {
                 val datagram = DatagramPacket(packet, packet.size, InetAddress.getByName(ip), 9)
                 socket.send(datagram)
@@ -132,29 +145,31 @@ class NetworkTools(private val context: Context) {
             linkedMapOf<String, JsonValue>(
                 "sent" to JsonBool(true),
                 "mac" to JsonString(mac),
-                "targets" to JsonArray(targets.map { JsonString(it) })
-            )
+                "targets" to JsonArray(targets.map { JsonString(it) }),
+            ),
         )
     }
 
     fun bluetoothDevices(): JsonValue {
-        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Manifest.permission.BLUETOOTH_CONNECT
-        } else {
-            Manifest.permission.BLUETOOTH
-        }
+        val required =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Manifest.permission.BLUETOOTH_CONNECT
+            } else {
+                Manifest.permission.BLUETOOTH
+            }
         if (context.checkSelfPermission(required) != PackageManager.PERMISSION_GRANTED) {
             return JsonString(
                 "error: Bluetooth permission not granted. In Android Settings → Apps → " +
-                    "AndCode → Permissions, allow 'Devices nearby', then retry."
+                    "AndCode → Permissions, allow 'Devices nearby', then retry.",
             )
         }
         @Suppress("DEPRECATION")
-        val adapter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(BluetoothManager::class.java)?.adapter
-        } else {
-            android.bluetooth.BluetoothAdapter.getDefaultAdapter()
-        } ?: return JsonString("error: no Bluetooth adapter on this device")
+        val adapter =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(BluetoothManager::class.java)?.adapter
+            } else {
+                android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+            } ?: return JsonString("error: no Bluetooth adapter on this device")
         val bonded = runCatching { adapter.bondedDevices }.getOrNull().orEmpty()
         return JsonArray(
             bonded.map { device ->
@@ -163,10 +178,10 @@ class NetworkTools(private val context: Context) {
                         "name" to JsonString(runCatching { device.name }.getOrNull() ?: ""),
                         "address" to JsonString(device.address ?: ""),
                         "type" to JsonNumber(device.type.toString()),
-                        "bondState" to JsonNumber(device.bondState.toString())
-                    )
+                        "bondState" to JsonNumber(device.bondState.toString()),
+                    ),
                 )
-            }
+            },
         )
     }
 
@@ -183,19 +198,26 @@ class NetworkTools(private val context: Context) {
             }
             return (lo..hi).toList()
         }
-        val ports = trimmed.split(',').mapNotNull { it.trim().toIntOrNull() }
-            .filter { it in 1..65535 }.distinct()
+        val ports =
+            trimmed.split(',').mapNotNull { it.trim().toIntOrNull() }
+                .filter { it in 1..65535 }.distinct()
         require(ports.isNotEmpty()) { "no valid ports in: $spec" }
         require(ports.size <= MAX_PORTS) { "too many ports (max $MAX_PORTS per scan)" }
         return ports
     }
 
     /** Validates both range ends; returns the checked (from, to) pair. */
-    private fun validPortRange(from: Int?, to: Int?, spec: String): Pair<Int, Int> {
-        val lo = from?.takeIf { it in 1..65535 }
-            ?: throw IllegalArgumentException("invalid port range: $spec")
-        val hi = to?.takeIf { it in 1..65535 }
-            ?: throw IllegalArgumentException("invalid port range: $spec")
+    private fun validPortRange(
+        from: Int?,
+        to: Int?,
+        spec: String,
+    ): Pair<Int, Int> {
+        val lo =
+            from?.takeIf { it in 1..65535 }
+                ?: throw IllegalArgumentException("invalid port range: $spec")
+        val hi =
+            to?.takeIf { it in 1..65535 }
+                ?: throw IllegalArgumentException("invalid port range: $spec")
         require(hi >= lo) { "invalid port range: $spec" }
         return lo to hi
     }
@@ -205,15 +227,20 @@ class NetworkTools(private val context: Context) {
         require(parts.size == 6) { "invalid MAC address: $mac" }
         val bytes = ByteArray(6)
         for (index in parts.indices) {
-            val value = requireNotNull(
-                parts[index].toIntOrNull(16)?.takeIf { it in 0..255 }
-            ) { "invalid MAC address: $mac" }
+            val value =
+                requireNotNull(
+                    parts[index].toIntOrNull(16)?.takeIf { it in 0..255 },
+                ) { "invalid MAC address: $mac" }
             bytes[index] = value.toByte()
         }
         return bytes
     }
 
-    private fun isOpen(host: String, port: Int, timeoutMs: Int): Boolean =
+    private fun isOpen(
+        host: String,
+        port: Int,
+        timeoutMs: Int,
+    ): Boolean =
         runCatching {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(host, port), timeoutMs)
@@ -223,8 +250,9 @@ class NetworkTools(private val context: Context) {
 
     /** First up, non-loopback IPv4 address (e.g. the Wi-Fi/ethernet address). */
     private fun localIpv4(): String? {
-        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }
-            .getOrDefault(emptyList())
+        val interfaces =
+            runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }
+                .getOrDefault(emptyList())
         for (iface in interfaces) {
             if (!iface.isUp || iface.isLoopback) continue
             for (address in iface.inetAddresses.toList()) {

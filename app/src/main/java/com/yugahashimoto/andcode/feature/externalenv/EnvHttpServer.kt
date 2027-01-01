@@ -39,9 +39,8 @@ import java.util.concurrent.Executors
 class EnvHttpServer(
     private val router: EnvRouter,
     private val token: String,
-    private val port: Int = PORT
+    private val port: Int = PORT,
 ) {
-
     init {
         // Phase 2.2 (F9): a blank token must never silently disable auth.
         require(token.isNotBlank()) { "EnvHttpServer requires a non-blank token" }
@@ -51,9 +50,10 @@ class EnvHttpServer(
     private var running = false
 
     private var serverSocket: ServerSocket? = null
-    private val pool = Executors.newFixedThreadPool(4) { runnable ->
-        Thread(runnable, "external-env-http").apply { isDaemon = true }
-    }
+    private val pool =
+        Executors.newFixedThreadPool(4) { runnable ->
+            Thread(runnable, "external-env-http").apply { isDaemon = true }
+        }
 
     fun start() {
         if (running) return
@@ -136,13 +136,17 @@ class EnvHttpServer(
         method: String,
         path: String,
         headers: Map<String, String>,
-        body: ByteArray
+        body: ByteArray,
     ): Pair<Int, String> {
         val rejection = healthAndAuthRejection(method, path, headers)
         if (rejection != null) return rejection
-        val request = parseBody(body) ?: return 200 to rpcError(
-            JsonNull, -32700, "parse error"
-        )
+        val request =
+            parseBody(body) ?: return 200 to
+                rpcError(
+                    JsonNull,
+                    -32700,
+                    "parse error",
+                )
         val id: JsonValue = request["id"] ?: JsonNull
         val rpcMethod = request.str("method") ?: ""
         val params = request.obj("params") ?: emptyMap()
@@ -158,77 +162,89 @@ class EnvHttpServer(
 
     /** Builds the MCP initialize handshake result. */
     private fun initializeResult(
-        id: JsonValue, params: Map<String, JsonValue>
-    ): Pair<Int, String> = 200 to rpcResult(
-        id,
-        JsonObject(
-            linkedMapOf<String, JsonValue>(
-                "protocolVersion" to JsonString(
-                    params.str("protocolVersion") ?: "2024-11-05"
+        id: JsonValue,
+        params: Map<String, JsonValue>,
+    ): Pair<Int, String> =
+        200 to
+            rpcResult(
+                id,
+                JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "protocolVersion" to
+                            JsonString(
+                                params.str("protocolVersion") ?: "2024-11-05",
+                            ),
+                        "capabilities" to JsonObject(mapOf("tools" to JsonObject(emptyMap()))),
+                        "serverInfo" to
+                            JsonObject(
+                                mapOf(
+                                    "name" to JsonString("and-code-externalenv"),
+                                    "version" to JsonString("1.0.0"),
+                                ),
+                            ),
+                    ),
                 ),
-                "capabilities" to JsonObject(mapOf("tools" to JsonObject(emptyMap()))),
-                "serverInfo" to JsonObject(
-                    mapOf(
-                        "name" to JsonString("and-code-externalenv"),
-                        "version" to JsonString("1.0.0")
-                    )
-                )
             )
-        )
-    )
 
     /** Builds the tools/list result from [ENV_TOOLS]. */
-    private fun toolsListResult(id: JsonValue): Pair<Int, String> = 200 to rpcResult(
-        id,
-        JsonObject(
-            mapOf(
-                "tools" to JsonArray(
-                    ENV_TOOLS.map { def ->
-                        JsonObject(
-                            linkedMapOf<String, JsonValue>(
-                                "name" to JsonString(def.name),
-                                "description" to JsonString(def.description),
-                                "inputSchema" to JsonObject(
-                                    mapOf(
-                                        "type" to JsonString("object"),
-                                        "properties" to JsonObject(emptyMap())
+    private fun toolsListResult(id: JsonValue): Pair<Int, String> =
+        200 to
+            rpcResult(
+                id,
+                JsonObject(
+                    mapOf(
+                        "tools" to
+                            JsonArray(
+                                ENV_TOOLS.map { def ->
+                                    JsonObject(
+                                        linkedMapOf<String, JsonValue>(
+                                            "name" to JsonString(def.name),
+                                            "description" to JsonString(def.description),
+                                            "inputSchema" to
+                                                JsonObject(
+                                                    mapOf(
+                                                        "type" to JsonString("object"),
+                                                        "properties" to JsonObject(emptyMap()),
+                                                    ),
+                                                ),
+                                        ),
                                     )
-                                )
-                            )
-                        )
-                    }
-                )
+                                },
+                            ),
+                    ),
+                ),
             )
-        )
-    )
 
     /** Dispatches one tools/call through the router and wraps the envelope. */
     private fun callResult(
-        id: JsonValue, params: Map<String, JsonValue>
+        id: JsonValue,
+        params: Map<String, JsonValue>,
     ): Pair<Int, String> {
         val toolName = params.str("name") ?: ""
         val arguments = params.obj("arguments") ?: emptyMap()
         val envelope = router.handle(toolName, arguments)
         val isError =
             (envelope.asObjectOrNull()?.get("ok") as? JsonBool)?.value != true
-        return 200 to rpcResult(
-            id,
-            JsonObject(
-                mapOf(
-                    "content" to JsonArray(
-                        listOf(
-                            JsonObject(
-                                mapOf(
-                                    "type" to JsonString("text"),
-                                    "text" to JsonString(MiniJson.stringify(envelope))
-                                )
-                            )
-                        )
+        return 200 to
+            rpcResult(
+                id,
+                JsonObject(
+                    mapOf(
+                        "content" to
+                            JsonArray(
+                                listOf(
+                                    JsonObject(
+                                        mapOf(
+                                            "type" to JsonString("text"),
+                                            "text" to JsonString(MiniJson.stringify(envelope)),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        "isError" to JsonBool(isError),
                     ),
-                    "isError" to JsonBool(isError)
-                )
+                ),
             )
-        )
     }
 
     /**
@@ -238,7 +254,9 @@ class EnvHttpServer(
      * to JSON-RPC dispatch. Kept separate so [route] stays a flat dispatcher.
      */
     private fun healthAndAuthRejection(
-        method: String, path: String, headers: Map<String, String>
+        method: String,
+        path: String,
+        headers: Map<String, String>,
     ): Pair<Int, String>? {
         val presented = headers["x-env-token"]
         return when {
@@ -252,55 +270,70 @@ class EnvHttpServer(
     }
 
     /** Parses the request body as a JSON object; null on any failure. */
-    private fun parseBody(body: ByteArray): Map<String, JsonValue>? = try {
-        MiniJson.parse(body.toString(Charsets.UTF_8)).asObjectOrNull()
-    } catch (e: Exception) {
-        null
-    }
-
-    private fun rpcResult(id: JsonValue, result: JsonValue): String =
-        MiniJson.stringify(
-            JsonObject(
-                mapOf(
-                    "jsonrpc" to JsonString("2.0"),
-                    "id" to id,
-                    "result" to result
-                )
-            )
-        )
-
-    private fun rpcError(id: JsonValue, code: Int, message: String): String =
-        MiniJson.stringify(
-            JsonObject(
-                mapOf(
-                    "jsonrpc" to JsonString("2.0"),
-                    "id" to id,
-                    "error" to JsonObject(
-                        mapOf(
-                            "code" to JsonNumber(code.toString()),
-                            "message" to JsonString(message)
-                        )
-                    )
-                )
-            )
-        )
-
-    private fun writeResponse(output: OutputStream, code: Int, body: String) {
-        val reason = when (code) {
-            200 -> "OK"
-            204 -> "No Content"
-            400 -> "Bad Request"
-            401 -> "Unauthorized"
-            404 -> "Not Found"
-            405 -> "Method Not Allowed"
-            431 -> "Request Header Fields Too Large"
-            else -> "Error"
+    private fun parseBody(body: ByteArray): Map<String, JsonValue>? =
+        try {
+            MiniJson.parse(body.toString(Charsets.UTF_8)).asObjectOrNull()
+        } catch (e: Exception) {
+            null
         }
+
+    private fun rpcResult(
+        id: JsonValue,
+        result: JsonValue,
+    ): String =
+        MiniJson.stringify(
+            JsonObject(
+                mapOf(
+                    "jsonrpc" to JsonString("2.0"),
+                    "id" to id,
+                    "result" to result,
+                ),
+            ),
+        )
+
+    private fun rpcError(
+        id: JsonValue,
+        code: Int,
+        message: String,
+    ): String =
+        MiniJson.stringify(
+            JsonObject(
+                mapOf(
+                    "jsonrpc" to JsonString("2.0"),
+                    "id" to id,
+                    "error" to
+                        JsonObject(
+                            mapOf(
+                                "code" to JsonNumber(code.toString()),
+                                "message" to JsonString(message),
+                            ),
+                        ),
+                ),
+            ),
+        )
+
+    private fun writeResponse(
+        output: OutputStream,
+        code: Int,
+        body: String,
+    ) {
+        val reason =
+            when (code) {
+                200 -> "OK"
+                204 -> "No Content"
+                400 -> "Bad Request"
+                401 -> "Unauthorized"
+                404 -> "Not Found"
+                405 -> "Method Not Allowed"
+                431 -> "Request Header Fields Too Large"
+                else -> "Error"
+            }
         val bodyBytes = body.toByteArray(Charsets.UTF_8)
-        val head = "HTTP/1.1 $code $reason\r\n" +
-            "Content-Type: application/json\r\n" +
-            "Content-Length: ${bodyBytes.size}\r\n" +
-            "Connection: close\r\n\r\n"
+        val head =
+            "HTTP/1.1 $code $reason\r\n" +
+                "Content-Type: application/json\r\n" +
+                "Content-Length: ${bodyBytes.size}\r\n" +
+                "Connection: close\r\n\r\n"
         output.write(head.toByteArray(Charsets.US_ASCII))
         output.write(bodyBytes)
         output.flush()
@@ -309,7 +342,7 @@ class EnvHttpServer(
     private fun tokenMatches(presented: String): Boolean =
         java.security.MessageDigest.isEqual(
             presented.toByteArray(Charsets.UTF_8),
-            token.toByteArray(Charsets.UTF_8)
+            token.toByteArray(Charsets.UTF_8),
         )
 
     private fun readLine(input: InputStream): String? {
@@ -327,7 +360,10 @@ class EnvHttpServer(
         return buffer.toString(Charsets.US_ASCII.name())
     }
 
-    private fun readFully(input: InputStream, length: Int): ByteArray {
+    private fun readFully(
+        input: InputStream,
+        length: Int,
+    ): ByteArray {
         val result = ByteArray(length)
         var offset = 0
         while (offset < length) {

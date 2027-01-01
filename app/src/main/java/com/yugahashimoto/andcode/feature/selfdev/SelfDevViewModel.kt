@@ -24,7 +24,7 @@ data class SelfDevFeatureRow(
     val activeVersion: String?,
     val latestVersion: String?,
     val latestState: FeatureState?,
-    val canRollback: Boolean
+    val canRollback: Boolean,
 )
 
 /**
@@ -45,7 +45,7 @@ data class SelfDevUiState(
     /** Bumped on every snapshot so StateFlow always emits after engine changes. */
     val renderTick: Int = 0,
     val busy: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
 )
 
 /**
@@ -58,15 +58,15 @@ class SelfDevViewModel(
     private val isToolsEnabled: () -> Boolean,
     private val setToolsEnabledPref: (Boolean) -> Unit,
     private val isUnrestrictedEnabled: () -> Boolean = { true },
-    private val setUnrestrictedEnabledPref: (Boolean) -> Unit = {}
+    private val setUnrestrictedEnabledPref: (Boolean) -> Unit = {},
 ) : ViewModel() {
-
-    private val _state = MutableStateFlow(
-        SelfDevUiState(
-            toolsEnabled = isToolsEnabled(),
-            unrestrictedEnabled = isUnrestrictedEnabled()
+    private val _state =
+        MutableStateFlow(
+            SelfDevUiState(
+                toolsEnabled = isToolsEnabled(),
+                unrestrictedEnabled = isUnrestrictedEnabled(),
+            ),
         )
-    )
     val state: StateFlow<SelfDevUiState> = _state.asStateFlow()
 
     init {
@@ -83,7 +83,7 @@ class SelfDevViewModel(
                     auditTail = snapshot.audit,
                     toolsEnabled = isToolsEnabled(),
                     unrestrictedEnabled = isUnrestrictedEnabled(),
-                    renderTick = current.renderTick + 1
+                    renderTick = current.renderTick + 1,
                 )
             }
         }
@@ -92,27 +92,30 @@ class SelfDevViewModel(
     private data class Snapshot(
         val rows: List<SelfDevFeatureRow>,
         val active: Map<String, FeaturePackage>,
-        val audit: List<String>
+        val audit: List<String>,
     )
 
     private fun snapshot(): Snapshot {
         val active = store.refreshActive()
-        val rows = store.registry.features().map { rec ->
-            val latest = rec.sortedVersions().firstOrNull()
-            val name = latest?.let { v ->
-                store.registry.loadAndVerify(rec.id, v.versionRaw).first?.name
-            } ?: rec.id
-            SelfDevFeatureRow(
-                id = rec.id,
-                name = name,
-                activeVersion = rec.activeVersion,
-                latestVersion = latest?.versionRaw,
-                latestState = latest?.state,
-                canRollback = rec.versions.values.any { it.state == FeatureState.RETIRED }
-            )
-        }
-        val audit = store.registry.audit.readAll().takeLast(25).reversed()
-            .map { "#${it.seq} [${it.actor}] ${it.event} — ${it.detail}" }
+        val rows =
+            store.registry.features().map { rec ->
+                val latest = rec.sortedVersions().firstOrNull()
+                val name =
+                    latest?.let { v ->
+                        store.registry.loadAndVerify(rec.id, v.versionRaw).first?.name
+                    } ?: rec.id
+                SelfDevFeatureRow(
+                    id = rec.id,
+                    name = name,
+                    activeVersion = rec.activeVersion,
+                    latestVersion = latest?.versionRaw,
+                    latestState = latest?.state,
+                    canRollback = rec.versions.values.any { it.state == FeatureState.RETIRED },
+                )
+            }
+        val audit =
+            store.registry.audit.readAll().takeLast(25).reversed()
+                .map { "#${it.seq} [${it.actor}] ${it.event} — ${it.detail}" }
         return Snapshot(rows, active, audit)
     }
 
@@ -139,11 +142,12 @@ class SelfDevViewModel(
         _state.update {
             it.copy(
                 unrestrictedEnabled = enabled,
-                message = if (enabled) {
-                    "Full agent permissions enabled"
-                } else {
-                    "Full agent permissions disabled — unrestricted features are refused"
-                }
+                message =
+                    if (enabled) {
+                        "Full agent permissions enabled"
+                    } else {
+                        "Full agent permissions disabled — unrestricted features are refused"
+                    },
             )
         }
     }
@@ -168,9 +172,10 @@ class SelfDevViewModel(
     fun executeRequest() {
         val request = _state.value.request
         runBusy {
-            val exec = withContext(Dispatchers.IO) {
-                store.agent.execute(request, actor = "ui-studio", autoActivate = false)
-            }
+            val exec =
+                withContext(Dispatchers.IO) {
+                    store.agent.execute(request, actor = "ui-studio", autoActivate = false)
+                }
             _state.update { it.copy(plan = exec.plan, execution = exec) }
             refreshInternal()
         }
@@ -182,37 +187,48 @@ class SelfDevViewModel(
         val featureId = plan.generatedFeatureId ?: return
         val version = plan.generatedVersion ?: return
         runBusy {
-            val outcome = withContext(Dispatchers.IO) {
-                store.registry.activate(
-                    featureId, version, actor = "ui-studio",
-                    approvedPermissions = plan.requiredPermissions.toSet()
-                )
-            }
+            val outcome =
+                withContext(Dispatchers.IO) {
+                    store.registry.activate(
+                        featureId,
+                        version,
+                        actor = "ui-studio",
+                        approvedPermissions = plan.requiredPermissions.toSet(),
+                    )
+                }
             _state.update {
                 it.copy(
-                    execution = exec.copy(
-                        activated = outcome is OpOutcome.Ok,
-                        activation = outcome
-                    ),
-                    message = outcome.toString()
+                    execution =
+                        exec.copy(
+                            activated = outcome is OpOutcome.Ok,
+                            activation = outcome,
+                        ),
+                    message = outcome.toString(),
                 )
             }
             refreshInternal()
         }
     }
 
-    fun activate(featureId: String, version: String?) {
+    fun activate(
+        featureId: String,
+        version: String?,
+    ) {
         runBusy {
-            val outcome = withContext(Dispatchers.IO) {
-                val (pkg, _) = store.registry.loadAndVerify(
-                    featureId,
-                    version ?: store.registry.feature(featureId)?.sortedVersions()?.firstOrNull()?.versionRaw.orEmpty()
-                )
-                store.registry.activate(
-                    featureId, version, actor = "ui",
-                    approvedPermissions = pkg?.permissions
-                )
-            }
+            val outcome =
+                withContext(Dispatchers.IO) {
+                    val (pkg, _) =
+                        store.registry.loadAndVerify(
+                            featureId,
+                            version ?: store.registry.feature(featureId)?.sortedVersions()?.firstOrNull()?.versionRaw.orEmpty(),
+                        )
+                    store.registry.activate(
+                        featureId,
+                        version,
+                        actor = "ui",
+                        approvedPermissions = pkg?.permissions,
+                    )
+                }
             _state.update { it.copy(message = outcome.toString()) }
             refreshInternal()
         }
@@ -248,7 +264,7 @@ class SelfDevViewModel(
                 auditTail = snapshot.audit,
                 toolsEnabled = isToolsEnabled(),
                 unrestrictedEnabled = isUnrestrictedEnabled(),
-                renderTick = it.renderTick + 1
+                renderTick = it.renderTick + 1,
             )
         }
     }

@@ -42,37 +42,40 @@ class CoreSelfDevEngine(
     private val hostPrimitives: HostPrimitives = WorkspaceHostPrimitives(workspace),
     private val isUnrestrictedEnabled: () -> Boolean = { true },
     private val guestWorkspaceDir: File? = null,
-    private val sourceZipBytes: (() -> ByteArray?)? = null
+    private val sourceZipBytes: (() -> ByteArray?)? = null,
 ) : SelfDevBridgeStore {
-
     override fun listFeatures(): JsonValue {
-        val items = registry.features().map { rec ->
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "id" to JsonString(rec.id),
-                    "activeVersion" to (rec.activeVersion?.let { JsonString(it) } ?: JsonNull),
-                    "versions" to JsonArray(
-                        rec.sortedVersions().map { v ->
-                            JsonObject(
-                                linkedMapOf(
-                                    "version" to JsonString(v.versionRaw),
-                                    "state" to JsonString(v.state.name),
-                                    "checksum" to JsonString(v.checksum)
-                                )
-                            )
-                        }
-                    )
+        val items =
+            registry.features().map { rec ->
+                JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "id" to JsonString(rec.id),
+                        "activeVersion" to (rec.activeVersion?.let { JsonString(it) } ?: JsonNull),
+                        "versions" to
+                            JsonArray(
+                                rec.sortedVersions().map { v ->
+                                    JsonObject(
+                                        linkedMapOf(
+                                            "version" to JsonString(v.versionRaw),
+                                            "state" to JsonString(v.state.name),
+                                            "checksum" to JsonString(v.checksum),
+                                        ),
+                                    )
+                                },
+                            ),
+                    ),
                 )
-            )
-        }
+            }
         return JsonArray(items)
     }
 
     override fun getFeature(featureId: String): JsonValue {
-        val rec = registry.feature(featureId)
-            ?: throw IllegalArgumentException("unknown feature: $featureId")
-        val latest = rec.sortedVersions().firstOrNull()
-            ?: throw IllegalArgumentException("feature $featureId has no versions")
+        val rec =
+            registry.feature(featureId)
+                ?: throw IllegalArgumentException("unknown feature: $featureId")
+        val latest =
+            rec.sortedVersions().firstOrNull()
+                ?: throw IllegalArgumentException("feature $featureId has no versions")
         val (pkg, err) = registry.loadAndVerify(featureId, latest.versionRaw)
         if (pkg == null) throw IllegalArgumentException("latest version of $featureId is unreadable: $err")
         return JsonObject(
@@ -83,38 +86,42 @@ class CoreSelfDevEngine(
                 "description" to JsonString(pkg.description),
                 "activeVersion" to (rec.activeVersion?.let { JsonString(it) } ?: JsonNull),
                 "permissions" to JsonArray(pkg.permissions.sorted().map { JsonString(it) }),
-                "tools" to JsonArray(
-                    pkg.tools.map { t ->
-                        JsonObject(
-                            linkedMapOf(
-                                "name" to JsonString(t.name),
-                                "description" to JsonString(t.description),
-                                "permission" to JsonString(t.permission)
+                "tools" to
+                    JsonArray(
+                        pkg.tools.map { t ->
+                            JsonObject(
+                                linkedMapOf(
+                                    "name" to JsonString(t.name),
+                                    "description" to JsonString(t.description),
+                                    "permission" to JsonString(t.permission),
+                                ),
                             )
-                        )
-                    }
-                ),
-                "manifestJson" to JsonString(
-                    MiniJson.stringify(JsonObject(pkg.rawObject ?: emptyMap()), pretty = true)
-                )
-            )
+                        },
+                    ),
+                "manifestJson" to
+                    JsonString(
+                        MiniJson.stringify(JsonObject(pkg.rawObject ?: emptyMap()), pretty = true),
+                    ),
+            ),
         )
     }
 
     override fun validatePackage(packageJson: String): JsonValue {
         val packaged = packageJsonText(packageJson)
-        val obj = MiniJson.parse(packaged).asObjectOrNull()
-            ?: throw IllegalArgumentException("packageJson is not a JSON object")
+        val obj =
+            MiniJson.parse(packaged).asObjectOrNull()
+                ?: throw IllegalArgumentException("packageJson is not a JSON object")
         val parsed = parseManifest(obj)
-        val pkg = parsed.pkg
-            ?: return JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "valid" to JsonBool(false),
-                    "errors" to JsonArray(parsed.errors.map { JsonString(it) }),
-                    "warnings" to JsonArray(parsed.warnings.map { JsonString(it) }),
-                    "packagedJson" to JsonString(packaged)
+        val pkg =
+            parsed.pkg
+                ?: return JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "valid" to JsonBool(false),
+                        "errors" to JsonArray(parsed.errors.map { JsonString(it) }),
+                        "warnings" to JsonArray(parsed.warnings.map { JsonString(it) }),
+                        "packagedJson" to JsonString(packaged),
+                    ),
                 )
-            )
         val report = FeatureValidator.validate(pkg)
         return JsonObject(
             linkedMapOf<String, JsonValue>(
@@ -125,28 +132,36 @@ class CoreSelfDevEngine(
                 "checksTotal" to JsonNumber(report.checks.size.toString()),
                 "errors" to JsonArray(report.errors.map { JsonString(it) }),
                 "warnings" to JsonArray(report.warnings.map { JsonString(it) }),
-                "packagedJson" to JsonString(packaged)
-            )
+                "packagedJson" to JsonString(packaged),
+            ),
         )
     }
 
-    override fun installPackage(packageJson: String, activate: Boolean): JsonValue {
+    override fun installPackage(
+        packageJson: String,
+        activate: Boolean,
+    ): JsonValue {
         val packaged = packageJsonText(packageJson)
         val outcome = registry.installFromJson(packaged, actor = ACTOR)
-        val pkg = outcome.pkg
-            ?: throw IllegalArgumentException("install rejected: ${outcome.reason}")
+        val pkg =
+            outcome.pkg
+                ?: throw IllegalArgumentException("install rejected: ${outcome.reason}")
         if (!outcome.ok) {
-            val detail = outcome.report?.errors?.joinToString("; ")
-                ?.ifBlank { outcome.reason } ?: outcome.reason
+            val detail =
+                outcome.report?.errors?.joinToString("; ")
+                    ?.ifBlank { outcome.reason } ?: outcome.reason
             throw IllegalArgumentException("install rejected for ${pkg.id}@${pkg.versionRaw}: $detail")
         }
         requireUnrestrictedAllowed(pkg)
         var activated = false
         if (activate) {
-            val act = registry.activate(
-                pkg.id, pkg.versionRaw, actor = ACTOR,
-                approvedPermissions = pkg.permissions
-            )
+            val act =
+                registry.activate(
+                    pkg.id,
+                    pkg.versionRaw,
+                    actor = ACTOR,
+                    approvedPermissions = pkg.permissions,
+                )
             if (act is OpOutcome.Failed) {
                 throw IllegalArgumentException("installed but activation failed: ${act.reason}")
             }
@@ -158,12 +173,15 @@ class CoreSelfDevEngine(
                 "version" to JsonString(pkg.versionRaw),
                 "checksum" to JsonString(pkg.checksum ?: ""),
                 "activated" to JsonBool(activated),
-                "alreadyInstalled" to JsonBool(outcome.alreadyInstalled)
-            )
+                "alreadyInstalled" to JsonBool(outcome.alreadyInstalled),
+            ),
         )
     }
 
-    override fun createFromRequest(request: String, autoActivate: Boolean): JsonValue {
+    override fun createFromRequest(
+        request: String,
+        autoActivate: Boolean,
+    ): JsonValue {
         val exec = agent.execute(request, actor = ACTOR, autoActivate = autoActivate)
         val plan = exec.plan
         // The agent path installs through the registry directly; re-apply the
@@ -190,30 +208,38 @@ class CoreSelfDevEngine(
                 "installReason" to JsonString(exec.install?.reason ?: ""),
                 "smokeNotes" to JsonArray(exec.smokeNotes.map { JsonString(it) }),
                 "activated" to JsonBool(effectiveActivated),
-                "activation" to JsonString(exec.activation?.toString() ?: "")
-            )
+                "activation" to JsonString(exec.activation?.toString() ?: ""),
+            ),
         )
     }
 
-    override fun activateFeature(featureId: String, version: String?): JsonValue {
-        val rec = registry.feature(featureId)
-            ?: throw IllegalArgumentException("unknown feature: $featureId")
-        val target = version ?: rec.sortedVersions().firstOrNull()?.versionRaw
-            ?: throw IllegalArgumentException("feature $featureId has no versions")
+    override fun activateFeature(
+        featureId: String,
+        version: String?,
+    ): JsonValue {
+        val rec =
+            registry.feature(featureId)
+                ?: throw IllegalArgumentException("unknown feature: $featureId")
+        val target =
+            version ?: rec.sortedVersions().firstOrNull()?.versionRaw
+                ?: throw IllegalArgumentException("feature $featureId has no versions")
         val (pkg, err) = registry.loadAndVerify(featureId, target)
         if (pkg == null) throw IllegalArgumentException(err)
         requireUnrestrictedAllowed(pkg)
-        val outcome = registry.activate(
-            featureId, target, actor = ACTOR,
-            approvedPermissions = pkg.permissions
-        )
+        val outcome =
+            registry.activate(
+                featureId,
+                target,
+                actor = ACTOR,
+                approvedPermissions = pkg.permissions,
+            )
         if (outcome is OpOutcome.Failed) throw IllegalArgumentException(outcome.reason)
         return JsonObject(
             linkedMapOf(
                 "featureId" to JsonString(featureId),
                 "version" to JsonString(target),
-                "activated" to JsonBool(true)
-            )
+                "activated" to JsonBool(true),
+            ),
         )
     }
 
@@ -230,36 +256,45 @@ class CoreSelfDevEngine(
             linkedMapOf(
                 "featureId" to JsonString(featureId),
                 "activeVersion" to (registry.activeVersionOf(featureId)?.let { JsonString(it) } ?: JsonNull),
-                "rolledBack" to JsonBool(true)
-            )
+                "rolledBack" to JsonBool(true),
+            ),
         )
     }
 
-    override fun testFeature(featureId: String, toolName: String?, args: Map<String, String>): JsonValue {
-        val rec = registry.feature(featureId)
-            ?: throw IllegalArgumentException("unknown feature: $featureId")
-        val activeVersion = rec.activeVersion
-            ?: throw IllegalArgumentException("feature $featureId is not active")
+    override fun testFeature(
+        featureId: String,
+        toolName: String?,
+        args: Map<String, String>,
+    ): JsonValue {
+        val rec =
+            registry.feature(featureId)
+                ?: throw IllegalArgumentException("unknown feature: $featureId")
+        val activeVersion =
+            rec.activeVersion
+                ?: throw IllegalArgumentException("feature $featureId is not active")
         val (pkg, err) = registry.loadAndVerify(featureId, activeVersion)
         if (pkg == null) throw IllegalArgumentException("active version unreadable: $err")
-        val runtime = DynamicRuntime(
-            pkg, hostPrimitives,
-            stateFile = registry.stateFileFor(featureId, activeVersion)
-        )
+        val runtime =
+            DynamicRuntime(
+                pkg,
+                hostPrimitives,
+                stateFile = registry.stateFileFor(featureId, activeVersion),
+            )
         val faults = mutableListOf<String>()
         val outputs = linkedMapOf<String, JsonValue>()
-        val toolsToTest: List<String> = if (toolName != null) {
-            if (pkg.toolByName(toolName) == null) {
-                throw IllegalArgumentException("feature $featureId declares no tool '$toolName'")
+        val toolsToTest: List<String> =
+            if (toolName != null) {
+                if (pkg.toolByName(toolName) == null) {
+                    throw IllegalArgumentException("feature $featureId declares no tool '$toolName'")
+                }
+                listOf(toolName)
+            } else {
+                pkg.tools.map { it.name }
             }
-            listOf(toolName)
-        } else {
-            pkg.tools.map { it.name }
-        }
         for (name in toolsToTest) {
             val effectiveArgs = if (args.isNotEmpty()) args else benignArgs(pkg.toolByName(name)?.permission)
             val effects = runtime.invokeTool(name, effectiveArgs)
-            effects.filterIsInstance<Effect.Fault>().forEach { faults.add("${name}: ${it.message}") }
+            effects.filterIsInstance<Effect.Fault>().forEach { faults.add("$name: ${it.message}") }
             effects.filterIsInstance<Effect.ToolOutput>().firstOrNull()?.let {
                 outputs[name] = it.value
             }
@@ -270,27 +305,27 @@ class CoreSelfDevEngine(
                 "version" to JsonString(activeVersion),
                 "faults" to JsonArray(faults.map { JsonString(it) }),
                 "passed" to JsonBool(faults.isEmpty()),
-                "outputs" to JsonObject(outputs.mapValues { (_, v) -> JsonString(v.toPlainString()) })
-            )
+                "outputs" to JsonObject(outputs.mapValues { (_, v) -> JsonString(v.toPlainString()) }),
+            ),
         )
     }
 
     override fun auditTail(limit: Int): JsonValue {
         val n = limit.coerceIn(1, 200)
-        val entries = registry.audit.readAll().takeLast(n).map { e ->
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "seq" to JsonNumber(e.seq.toString()),
-                    "ts" to JsonNumber(e.ts.toString()),
-                    "actor" to JsonString(e.actor),
-                    "event" to JsonString(e.event),
-                    "detail" to JsonString(e.detail)
+        val entries =
+            registry.audit.readAll().takeLast(n).map { e ->
+                JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "seq" to JsonNumber(e.seq.toString()),
+                        "ts" to JsonNumber(e.ts.toString()),
+                        "actor" to JsonString(e.actor),
+                        "event" to JsonString(e.event),
+                        "detail" to JsonString(e.detail),
+                    ),
                 )
-            )
-        }
+            }
         return JsonArray(entries)
     }
-
 
     /**
      * Seeds a full copy of the AndCode source tree into the guest workspace at
@@ -303,10 +338,12 @@ class CoreSelfDevEngine(
      * SDK is provisioned into the rootfs) and reinstalling it.
      */
     override fun prepareSourceWorkspace(): JsonValue {
-        val dir = guestWorkspaceDir
-            ?: throw IllegalStateException("source seeding is not available in this host")
-        val bytes = sourceZipBytes?.invoke()
-            ?: throw IllegalStateException("no bundled AndCode source in this host build")
+        val dir =
+            guestWorkspaceDir
+                ?: throw IllegalStateException("source seeding is not available in this host")
+        val bytes =
+            sourceZipBytes?.invoke()
+                ?: throw IllegalStateException("no bundled AndCode source in this host build")
         val target = File(dir, SOURCE_DIR_NAME)
         val version = sha256Hex(bytes)
         val marker = File(target, SOURCE_MARKER)
@@ -316,8 +353,8 @@ class CoreSelfDevEngine(
                     "prepared" to JsonBool(false),
                     "alreadyPrepared" to JsonBool(true),
                     "guestPath" to JsonString("/workspace/$SOURCE_DIR_NAME"),
-                    "version" to JsonString(version.take(16))
-                )
+                    "version" to JsonString(version.take(16)),
+                ),
             )
         }
         var fileCount = 0
@@ -346,8 +383,9 @@ class CoreSelfDevEngine(
         }
         marker.writeText(version, Charsets.UTF_8)
         registry.audit.append(
-            ACTOR, "source.prepared",
-            "$fileCount files, $totalBytes bytes -> /workspace/$SOURCE_DIR_NAME"
+            ACTOR,
+            "source.prepared",
+            "$fileCount files, $totalBytes bytes -> /workspace/$SOURCE_DIR_NAME",
         )
         return JsonObject(
             linkedMapOf<String, JsonValue>(
@@ -356,8 +394,8 @@ class CoreSelfDevEngine(
                 "guestPath" to JsonString("/workspace/$SOURCE_DIR_NAME"),
                 "files" to JsonNumber(fileCount.toString()),
                 "bytes" to JsonNumber(totalBytes.toString()),
-                "version" to JsonString(version.take(16))
-            )
+                "version" to JsonString(version.take(16)),
+            ),
         )
     }
 
@@ -372,7 +410,7 @@ class CoreSelfDevEngine(
         if (gated.isNotEmpty()) {
             throw IllegalArgumentException(
                 "feature ${pkg.id} requires unrestricted permissions ${gated.joinToString(", ")}; " +
-                    "enable 'Full agent permissions' in AndCode's Self-Dev screen first"
+                    "enable 'Full agent permissions' in AndCode's Self-Dev screen first",
             )
         }
     }
@@ -391,11 +429,12 @@ class CoreSelfDevEngine(
      * after this point is still detected at install, activation and boot.
      */
     private fun packageJsonText(raw: String): String {
-        val obj = try {
-            MiniJson.parse(raw).asObjectOrNull()
-        } catch (e: Exception) {
-            throw IllegalArgumentException("packageJson is not valid JSON: ${e.message}")
-        } ?: throw IllegalArgumentException("packageJson is not a JSON object")
+        val obj =
+            try {
+                MiniJson.parse(raw).asObjectOrNull()
+            } catch (e: Exception) {
+                throw IllegalArgumentException("packageJson is not valid JSON: ${e.message}")
+            } ?: throw IllegalArgumentException("packageJson is not a JSON object")
         val stripped = LinkedHashMap(obj).apply { remove("checksum") }
         stripped["checksum"] = JsonString(Integrity.manifestChecksum(stripped))
         return MiniJson.stringify(JsonObject(stripped), pretty = true)

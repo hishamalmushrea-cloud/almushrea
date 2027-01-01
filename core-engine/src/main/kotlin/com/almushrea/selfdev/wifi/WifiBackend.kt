@@ -17,7 +17,9 @@ package com.almushrea.selfdev.wifi
  * reports the truthful blocked state today. Pure JVM, unit-tested.
  */
 enum class WifiBackendKind {
-    STOCK, SHIZUKU, ROOT
+    STOCK,
+    SHIZUKU,
+    ROOT,
 }
 
 data class WifiBackendStatus(
@@ -28,38 +30,41 @@ data class WifiBackendStatus(
     /** operation name -> human-readable availability on THIS backend. */
     val operations: Map<String, String>,
     /** What would be needed to unlock real operations. */
-    val missing: List<String>
+    val missing: List<String>,
 )
 
 object WifiBackends {
-
-    fun stockStatus(): WifiBackendStatus = WifiBackendStatus(
-        kind = WifiBackendKind.STOCK,
-        operational = false,
-        summary = "Stock Android: external USB Wi-Fi adapters are visible as USB " +
-            "devices only. Interface control, monitor mode, packet capture and " +
-            "injection need a privileged backend (Root or Shizuku) with a kernel " +
-            "driver for the specific chipset — neither is present in this build.",
-        operations = mapOf(
-            "list adapters (USB enumeration)" to
-                "available via usb_devices (profile: wireless-adapter)",
-            "identify chipset" to
-                "best-effort from VID/PID only; no driver binding info on stock Android",
-            "bring interface up/down" to
-                "unavailable — needs Root/Shizuku backend",
-            "monitor mode" to
-                "unavailable — needs patched driver + privileged backend",
-            "packet capture" to
-                "unavailable — needs monitor mode + privileged backend",
-            "pcap export" to
-                "unavailable until capture exists (no fake captures are produced)",
-            "packet injection" to
-                "unavailable — needs monitor-capable driver + privileged backend"
-        ),
-        missing = listOf(
-            "a Root or Shizuku backend service shipping kernel-driver control " +
-                "for the adapter's chipset",
-            "per-chipset driver support (monitor mode is driver/firmware-specific)"
+    fun stockStatus(): WifiBackendStatus =
+        WifiBackendStatus(
+            kind = WifiBackendKind.STOCK,
+            operational = false,
+            summary =
+                "Stock Android: external USB Wi-Fi adapters are visible as USB " +
+                    "devices only. Interface control, monitor mode, packet capture and " +
+                    "injection need a privileged backend (Root or Shizuku) with a kernel " +
+                    "driver for the specific chipset — neither is present in this build.",
+            operations =
+                mapOf(
+                    "list adapters (USB enumeration)" to
+                        "available via usb_devices (profile: wireless-adapter)",
+                    "identify chipset" to
+                        "best-effort from VID/PID only; no driver binding info on stock Android",
+                    "bring interface up/down" to
+                        "unavailable — needs Root/Shizuku backend",
+                    "monitor mode" to
+                        "unavailable — needs patched driver + privileged backend",
+                    "packet capture" to
+                        "unavailable — needs monitor mode + privileged backend",
+                    "pcap export" to
+                        "unavailable until capture exists (no fake captures are produced)",
+                    "packet injection" to
+                        "unavailable — needs monitor-capable driver + privileged backend",
+                ),
+            missing =
+                listOf(
+                    "a Root or Shizuku backend service shipping kernel-driver control " +
+                        "for the adapter's chipset",
+                    "per-chipset driver support (monitor mode is driver/firmware-specific)",
+                ),
         )
-    )
 }

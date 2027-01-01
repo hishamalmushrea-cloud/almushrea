@@ -23,7 +23,10 @@ object ProtoWire {
     const val WIRE_VARINT = 0
     const val WIRE_LEN = 2
 
-    fun encodeVarint(out: ByteArrayOutputStream, value: Long) {
+    fun encodeVarint(
+        out: ByteArrayOutputStream,
+        value: Long,
+    ) {
         var v = value
         while (true) {
             val bits = (v and 0x7F).toInt()
@@ -36,18 +39,28 @@ object ProtoWire {
         }
     }
 
-    fun encodeTag(out: ByteArrayOutputStream, field: Int, wireType: Int) {
+    fun encodeTag(
+        out: ByteArrayOutputStream,
+        field: Int,
+        wireType: Int,
+    ) {
         encodeVarint(out, ((field shl 3) or wireType).toLong())
     }
 
-    fun varintField(field: Int, value: Long): ByteArray {
+    fun varintField(
+        field: Int,
+        value: Long,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         encodeTag(out, field, WIRE_VARINT)
         encodeVarint(out, value)
         return out.toByteArray()
     }
 
-    fun bytesField(field: Int, bytes: ByteArray): ByteArray {
+    fun bytesField(
+        field: Int,
+        bytes: ByteArray,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         encodeTag(out, field, WIRE_LEN)
         encodeVarint(out, bytes.size.toLong())
@@ -55,8 +68,10 @@ object ProtoWire {
         return out.toByteArray()
     }
 
-    fun stringField(field: Int, value: String): ByteArray =
-        bytesField(field, value.toByteArray(Charsets.UTF_8))
+    fun stringField(
+        field: Int,
+        value: String,
+    ): ByteArray = bytesField(field, value.toByteArray(Charsets.UTF_8))
 
     fun concat(vararg parts: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
@@ -140,7 +155,7 @@ data class FlipperMain(
     val commandStatus: Int?,
     val hasNext: Boolean,
     val contentField: Int,
-    val content: ByteArray
+    val content: ByteArray,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -189,7 +204,7 @@ object FlipperProto {
         contentField: Int,
         content: ByteArray,
         commandStatus: Int? = null,
-        hasNext: Boolean = false
+        hasNext: Boolean = false,
     ): ByteArray {
         val parts = mutableListOf<ByteArray>()
         parts += ProtoWire.varintField(FIELD_COMMAND_ID, commandId.toLong())
@@ -238,32 +253,33 @@ object FlipperProto {
         return FlipperMain(commandId, status, hasNext, contentField, content)
     }
 
-    fun statusName(code: Int): String = when (code) {
-        0 -> "OK"
-        1 -> "ERROR"
-        2 -> "ERROR_DECODE"
-        3 -> "ERROR_NOT_IMPLEMENTED"
-        4 -> "ERROR_BUSY"
-        5 -> "ERROR_STORAGE_NOT_READY"
-        6 -> "ERROR_STORAGE_EXIST"
-        7 -> "ERROR_STORAGE_NOT_EXIST"
-        8 -> "ERROR_STORAGE_INVALID_PARAMETER"
-        9 -> "ERROR_STORAGE_DENIED"
-        10 -> "ERROR_STORAGE_INVALID_NAME"
-        11 -> "ERROR_STORAGE_INTERNAL"
-        12 -> "ERROR_STORAGE_NOT_IMPLEMENTED"
-        13 -> "ERROR_STORAGE_ALREADY_OPEN"
-        14 -> "ERROR_CONTINUOUS_COMMAND_INTERRUPTED"
-        15 -> "ERROR_INVALID_PARAMETERS"
-        16 -> "ERROR_APP_CANT_START"
-        17 -> "ERROR_APP_SYSTEM_LOCKED"
-        18 -> "ERROR_STORAGE_DIR_NOT_EMPTY"
-        21 -> "ERROR_APP_NOT_RUNNING"
-        22 -> "ERROR_APP_CMD_ERROR"
-        58 -> "ERROR_GPIO_MODE_INCORRECT"
-        59 -> "ERROR_GPIO_UNKNOWN_PIN_MODE"
-        else -> "UNKNOWN($code)"
-    }
+    fun statusName(code: Int): String =
+        when (code) {
+            0 -> "OK"
+            1 -> "ERROR"
+            2 -> "ERROR_DECODE"
+            3 -> "ERROR_NOT_IMPLEMENTED"
+            4 -> "ERROR_BUSY"
+            5 -> "ERROR_STORAGE_NOT_READY"
+            6 -> "ERROR_STORAGE_EXIST"
+            7 -> "ERROR_STORAGE_NOT_EXIST"
+            8 -> "ERROR_STORAGE_INVALID_PARAMETER"
+            9 -> "ERROR_STORAGE_DENIED"
+            10 -> "ERROR_STORAGE_INVALID_NAME"
+            11 -> "ERROR_STORAGE_INTERNAL"
+            12 -> "ERROR_STORAGE_NOT_IMPLEMENTED"
+            13 -> "ERROR_STORAGE_ALREADY_OPEN"
+            14 -> "ERROR_CONTINUOUS_COMMAND_INTERRUPTED"
+            15 -> "ERROR_INVALID_PARAMETERS"
+            16 -> "ERROR_APP_CANT_START"
+            17 -> "ERROR_APP_SYSTEM_LOCKED"
+            18 -> "ERROR_STORAGE_DIR_NOT_EMPTY"
+            21 -> "ERROR_APP_NOT_RUNNING"
+            22 -> "ERROR_APP_CMD_ERROR"
+            58 -> "ERROR_GPIO_MODE_INCORRECT"
+            59 -> "ERROR_GPIO_UNKNOWN_PIN_MODE"
+            else -> "UNKNOWN($code)"
+        }
 }
 
 /**

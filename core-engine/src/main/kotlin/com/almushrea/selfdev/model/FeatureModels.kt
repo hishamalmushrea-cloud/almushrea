@@ -13,10 +13,10 @@ object CoreInfo {
 // ------------------------------------------------------------------ Semver
 
 data class Semver(val major: Int, val minor: Int, val patch: Int) : Comparable<Semver> {
-    override fun compareTo(other: Semver): Int =
-        compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
+    override fun compareTo(other: Semver): Int = compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
 
     fun bumpPatch(): Semver = copy(patch = patch + 1)
+
     fun bumpMinor(): Semver = Semver(major, minor + 1, 0)
 
     override fun toString(): String = "$major.$minor.$patch"
@@ -34,17 +34,18 @@ data class Semver(val major: Int, val minor: Int, val patch: Int) : Comparable<S
 
 /** A comma-separated core-API constraint such as ">=1.0.0,<2.0.0". */
 data class CoreApiRange(val raw: String, val comparators: List<Pair<String, Semver>>) {
-    fun allows(version: Semver): Boolean = comparators.all { (op, target) ->
-        val c = version.compareTo(target)
-        when (op) {
-            ">=" -> c >= 0
-            ">" -> c > 0
-            "<=" -> c <= 0
-            "<" -> c < 0
-            "==", "=" -> c == 0
-            else -> false
+    fun allows(version: Semver): Boolean =
+        comparators.all { (op, target) ->
+            val c = version.compareTo(target)
+            when (op) {
+                ">=" -> c >= 0
+                ">" -> c > 0
+                "<=" -> c <= 0
+                "<" -> c < 0
+                "==", "=" -> c == 0
+                else -> false
+            }
         }
-    }
 
     companion object {
         fun parse(raw: String): CoreApiRange? {
@@ -71,47 +72,60 @@ data class CoreApiRange(val raw: String, val comparators: List<Pair<String, Semv
  * AND that the user approved when the package was activated.
  */
 object PermissionCatalog {
-    val ALL: Map<String, String> = linkedMapOf(
-        "ui.render" to "Render declarative UI inside the app (always granted, no host access)",
-        "files.list:workspace" to "List files inside the feature workspace only",
-        "files.read:workspace" to "Read files inside the feature workspace only",
-        "files.write:workspace" to "Create/overwrite files inside the feature workspace only",
-        "state.persist" to "Persist feature state on disk between restarts",
-        "calc.eval" to "Evaluate arithmetic with the built-in safe evaluator",
-        "net.openUrl" to "Ask the host to open an https URL in the browser (host allowlist applies)",
-        "files.list:guest" to "List files in the guest workspace (/workspace) — unrestricted tier",
-        "files.read:guest" to "Read files in the guest workspace (/workspace) — unrestricted tier",
-        "files.write:guest" to "Create/overwrite/copy/move/delete inside the guest workspace (/workspace) — unrestricted tier",
-        "device.info:read" to "Read device information (model, Android version, battery, storage) — unrestricted tier",
-        "usb.list:devices" to "Enumerate attached USB devices (information only, no device control) — unrestricted tier",
-        "app.open:launch" to "Ask the host to launch another installed app by package name — unrestricted tier"
-    )
+    val ALL: Map<String, String> =
+        linkedMapOf(
+            "ui.render" to "Render declarative UI inside the app (always granted, no host access)",
+            "files.list:workspace" to "List files inside the feature workspace only",
+            "files.read:workspace" to "Read files inside the feature workspace only",
+            "files.write:workspace" to "Create/overwrite files inside the feature workspace only",
+            "state.persist" to "Persist feature state on disk between restarts",
+            "calc.eval" to "Evaluate arithmetic with the built-in safe evaluator",
+            "net.openUrl" to "Ask the host to open an https URL in the browser (host allowlist applies)",
+            "files.list:guest" to "List files in the guest workspace (/workspace) — unrestricted tier",
+            "files.read:guest" to "Read files in the guest workspace (/workspace) — unrestricted tier",
+            "files.write:guest" to "Create/overwrite/copy/move/delete inside the guest workspace (/workspace) — unrestricted tier",
+            "device.info:read" to "Read device information (model, Android version, battery, storage) — unrestricted tier",
+            "usb.list:devices" to "Enumerate attached USB devices (information only, no device control) — unrestricted tier",
+            "app.open:launch" to "Ask the host to launch another installed app by package name — unrestricted tier",
+        )
 
     fun isKnown(permission: String): Boolean = permission in ALL
+
     fun describe(permission: String): String = ALL[permission] ?: "UNKNOWN permission"
 }
 
 // ------------------------------------------------------------- UI spec tree
 
-val UI_NODE_TYPES = setOf(
-    "column", "row", "text", "button", "textField", "searchField",
-    "list", "card", "divider", "chip", "icon"
-)
+val UI_NODE_TYPES =
+    setOf(
+        "column",
+        "row",
+        "text",
+        "button",
+        "textField",
+        "searchField",
+        "list",
+        "card",
+        "divider",
+        "chip",
+        "icon",
+    )
 
 /** Allowlisted prop keys per node type; anything else is rejected by the validator. */
-val UI_NODE_PROPS: Map<String, Set<String>> = mapOf(
-    "column" to setOf("spacing"),
-    "row" to setOf("spacing"),
-    "text" to setOf("size", "bold", "colorRole", "bindState"),
-    "button" to setOf("variant"),
-    "textField" to setOf("hint", "initialFromState"),
-    "searchField" to setOf("hint"),
-    "list" to setOf("itemsState", "emptyText"),
-    "card" to setOf(),
-    "divider" to setOf(),
-    "chip" to setOf(),
-    "icon" to setOf("name")
-)
+val UI_NODE_PROPS: Map<String, Set<String>> =
+    mapOf(
+        "column" to setOf("spacing"),
+        "row" to setOf("spacing"),
+        "text" to setOf("size", "bold", "colorRole", "bindState"),
+        "button" to setOf("variant"),
+        "textField" to setOf("hint", "initialFromState"),
+        "searchField" to setOf("hint"),
+        "list" to setOf("itemsState", "emptyText"),
+        "card" to setOf(),
+        "divider" to setOf(),
+        "chip" to setOf(),
+        "icon" to setOf("name"),
+    )
 
 data class UiNode(
     val type: String,
@@ -119,7 +133,7 @@ data class UiNode(
     val text: String? = null,
     val props: Map<String, JsonValue> = emptyMap(),
     val onClick: List<ActionSpec> = emptyList(),
-    val children: List<UiNode> = emptyList()
+    val children: List<UiNode> = emptyList(),
 )
 
 // ------------------------------------------------------------ Action specs
@@ -132,27 +146,28 @@ val ACTION_KINDS = setOf("set", "append", "clear", "toast", "navigate", "tool", 
  * UI actions may never call host primitives directly — they must go through a declared tool,
  * which makes every device capability visible in the manifest for user approval.
  */
-val HOST_PRIMITIVES: Map<String, String> = mapOf(
-    "files.list" to "files.list:workspace",
-    "files.read" to "files.read:workspace",
-    "files.write" to "files.write:workspace",
-    "files.copy" to "files.write:workspace",
-    "files.move" to "files.write:workspace",
-    "files.delete" to "files.write:workspace",
-    "calc.eval" to "calc.eval",
-    // Unrestricted tier: guest-workspace files and device-level reads/actions. These map
-    // 1:1 to permissions above; features declaring them only install/activate while the
-    // user's "Full agent permissions" toggle is on (see UNRESTRICTED_PERMISSIONS).
-    "guest.list" to "files.list:guest",
-    "guest.read" to "files.read:guest",
-    "guest.write" to "files.write:guest",
-    "guest.copy" to "files.write:guest",
-    "guest.move" to "files.write:guest",
-    "guest.delete" to "files.write:guest",
-    "device.info" to "device.info:read",
-    "usb.list" to "usb.list:devices",
-    "intent.openApp" to "app.open:launch"
-)
+val HOST_PRIMITIVES: Map<String, String> =
+    mapOf(
+        "files.list" to "files.list:workspace",
+        "files.read" to "files.read:workspace",
+        "files.write" to "files.write:workspace",
+        "files.copy" to "files.write:workspace",
+        "files.move" to "files.write:workspace",
+        "files.delete" to "files.write:workspace",
+        "calc.eval" to "calc.eval",
+        // Unrestricted tier: guest-workspace files and device-level reads/actions. These map
+        // 1:1 to permissions above; features declaring them only install/activate while the
+        // user's "Full agent permissions" toggle is on (see UNRESTRICTED_PERMISSIONS).
+        "guest.list" to "files.list:guest",
+        "guest.read" to "files.read:guest",
+        "guest.write" to "files.write:guest",
+        "guest.copy" to "files.write:guest",
+        "guest.move" to "files.write:guest",
+        "guest.delete" to "files.write:guest",
+        "device.info" to "device.info:read",
+        "usb.list" to "usb.list:devices",
+        "intent.openApp" to "app.open:launch",
+    )
 
 /**
  * Permissions beyond the confined engine sandbox. A feature declaring any of these is
@@ -162,10 +177,15 @@ val HOST_PRIMITIVES: Map<String, String> = mapOf(
  * shell access to /workspace; this tier matters for *features* reaching device APIs
  * (USB enumeration, launching apps, device info) that PRoot cannot see at all.
  */
-val UNRESTRICTED_PERMISSIONS: Set<String> = setOf(
-    "files.list:guest", "files.read:guest", "files.write:guest",
-    "device.info:read", "usb.list:devices", "app.open:launch"
-)
+val UNRESTRICTED_PERMISSIONS: Set<String> =
+    setOf(
+        "files.list:guest",
+        "files.read:guest",
+        "files.write:guest",
+        "device.info:read",
+        "usb.list:devices",
+        "app.open:launch",
+    )
 
 /**
  * One declarative action. [args] holds kind-specific fields:
@@ -182,7 +202,7 @@ data class ToolDecl(
     val description: String,
     val permission: String,
     /** Ordered steps executed by the sandboxed runtime when an agent (or UI) calls this tool. */
-    val script: List<ActionSpec> = emptyList()
+    val script: List<ActionSpec> = emptyList(),
 )
 
 // ------------------------------------------------------------ Feature package
@@ -201,7 +221,7 @@ data class FeaturePackage(
     /** sha256 of the canonical manifest without this field; null only before packaging. */
     val checksum: String? = null,
     /** The exact JSON object this package was parsed from (for checksum recomputation). */
-    val rawObject: Map<String, JsonValue>? = null
+    val rawObject: Map<String, JsonValue>? = null,
 ) {
     fun toolByName(name: String): ToolDecl? = tools.firstOrNull { it.name == name }
 }
@@ -225,15 +245,16 @@ fun parseUiNode(value: JsonValue?): UiNode? {
     val o = value.asObjectOrNull() ?: return null
     val type = (o["type"] as? com.almushrea.selfdev.json.JsonString)?.value ?: return null
     val props = (o["props"] as? JsonObject)?.entries ?: emptyMap()
-    val children = (o["children"] as? com.almushrea.selfdev.json.JsonArray)?.items
-        ?.mapNotNull { parseUiNode(it) } ?: emptyList()
+    val children =
+        (o["children"] as? com.almushrea.selfdev.json.JsonArray)?.items
+            ?.mapNotNull { parseUiNode(it) } ?: emptyList()
     return UiNode(
         type = type,
         id = (o["id"] as? com.almushrea.selfdev.json.JsonString)?.value,
         text = (o["text"] as? com.almushrea.selfdev.json.JsonString)?.value,
         props = props,
         onClick = parseActions(o["onClick"]),
-        children = children
+        children = children,
     )
 }
 
@@ -261,9 +282,12 @@ fun parseManifest(root: Map<String, JsonValue>): ManifestParse {
     val coreApi = CoreApiRange.parse(coreApiRaw)
     if (coreApi == null) errors.add("manifest: coreApi '$coreApiRaw' is not a valid range (e.g. \">=1.0.0,<2.0.0\")")
 
-    val permissions = ((root["permissions"] as? com.almushrea.selfdev.json.JsonArray)?.items
-        ?.mapNotNull { (it as? com.almushrea.selfdev.json.JsonString)?.value }
-        ?: emptyList()).toSet()
+    val permissions =
+        (
+            (root["permissions"] as? com.almushrea.selfdev.json.JsonArray)?.items
+                ?.mapNotNull { (it as? com.almushrea.selfdev.json.JsonString)?.value }
+                ?: emptyList()
+        ).toSet()
 
     val tools = mutableListOf<ToolDecl>()
     val toolItems = (root["tools"] as? com.almushrea.selfdev.json.JsonArray)?.items ?: emptyList()
@@ -290,6 +314,7 @@ fun parseManifest(root: Map<String, JsonValue>): ManifestParse {
     }
     return ManifestParse(
         FeaturePackage(id, name, version, versionRaw, coreApi, description, permissions, tools, initialState, ui, checksum, root),
-        errors, warnings
+        errors,
+        warnings,
     )
 }

@@ -1,7 +1,6 @@
 package com.almushrea.selfdev.runtime
 
 import com.almushrea.selfdev.json.JsonArray
-import com.almushrea.selfdev.json.JsonBool
 import com.almushrea.selfdev.json.JsonNumber
 import com.almushrea.selfdev.json.JsonObject
 import com.almushrea.selfdev.json.JsonString
@@ -22,53 +21,91 @@ private val JsonNullValue: JsonValue = com.almushrea.selfdev.json.JsonNull
  * granted permission before every call, so a feature cannot widen its own access.
  */
 interface HostPrimitives {
-    fun filesList(path: String, filter: String = "", sort: String = "asc"): JsonValue
+    fun filesList(
+        path: String,
+        filter: String = "",
+        sort: String = "asc",
+    ): JsonValue
+
     fun filesRead(path: String): JsonValue
-    fun filesWrite(path: String, content: String): JsonValue
-    fun filesCopy(from: String, to: String): JsonValue
-    fun filesMove(from: String, to: String): JsonValue
+
+    fun filesWrite(
+        path: String,
+        content: String,
+    ): JsonValue
+
+    fun filesCopy(
+        from: String,
+        to: String,
+    ): JsonValue
+
+    fun filesMove(
+        from: String,
+        to: String,
+    ): JsonValue
+
     fun filesDelete(path: String): JsonValue
+
     fun calcEval(expr: String): JsonValue
 
     // Unrestricted-tier primitives. Defaults delegate guest files to the confined
     // workspace and stub device APIs, so desktop/CLI hosts work unchanged; the
     // Android shell overrides these against the real guest workspace and device APIs.
-    fun guestFilesList(path: String, filter: String = "", sort: String = "asc"): JsonValue =
-        filesList(path, filter, sort)
+    fun guestFilesList(
+        path: String,
+        filter: String = "",
+        sort: String = "asc",
+    ): JsonValue = filesList(path, filter, sort)
 
     fun guestFilesRead(path: String): JsonValue = filesRead(path)
 
-    fun guestFilesWrite(path: String, content: String): JsonValue = filesWrite(path, content)
+    fun guestFilesWrite(
+        path: String,
+        content: String,
+    ): JsonValue = filesWrite(path, content)
 
-    fun guestFilesCopy(from: String, to: String): JsonValue = filesCopy(from, to)
+    fun guestFilesCopy(
+        from: String,
+        to: String,
+    ): JsonValue = filesCopy(from, to)
 
-    fun guestFilesMove(from: String, to: String): JsonValue = filesMove(from, to)
+    fun guestFilesMove(
+        from: String,
+        to: String,
+    ): JsonValue = filesMove(from, to)
 
     fun guestFilesDelete(path: String): JsonValue = filesDelete(path)
 
-    fun deviceInfo(): JsonValue = JsonObject(
-        linkedMapOf<String, JsonValue>(
-            "os.name" to JsonString(System.getProperty("os.name") ?: ""),
-            "os.version" to JsonString(System.getProperty("os.version") ?: ""),
-            "java.version" to JsonString(System.getProperty("java.version") ?: "")
+    fun deviceInfo(): JsonValue =
+        JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "os.name" to JsonString(System.getProperty("os.name") ?: ""),
+                "os.version" to JsonString(System.getProperty("os.version") ?: ""),
+                "java.version" to JsonString(System.getProperty("java.version") ?: ""),
+            ),
         )
-    )
 
     fun usbList(): JsonValue = JsonArray(emptyList())
 
-    fun openApp(packageName: String): JsonValue = JsonObject(
-        linkedMapOf<String, JsonValue>(
-            "error" to JsonString("app.open is not available in this host")
+    fun openApp(packageName: String): JsonValue =
+        JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "error" to JsonString("app.open is not available in this host"),
+            ),
         )
-    )
 }
 
 sealed interface Effect {
     data class Toast(val text: String) : Effect
+
     data class Navigate(val screen: String) : Effect
+
     data class OpenUrl(val url: String) : Effect
+
     data class ToolOutput(val tool: String, val value: JsonValue) : Effect
+
     data class StateChanged(val key: String, val value: JsonValue) : Effect
+
     data class Fault(val message: String) : Effect
 }
 
@@ -87,7 +124,7 @@ class DynamicRuntime(
     val pkg: FeaturePackage,
     private val host: HostPrimitives,
     private val stateFile: File? = null,
-    private val onQuarantine: ((featureId: String) -> Unit)? = null
+    private val onQuarantine: ((featureId: String) -> Unit)? = null,
 ) {
     val state: MutableMap<String, JsonValue> = LinkedHashMap(pkg.initialState)
 
@@ -111,7 +148,8 @@ class DynamicRuntime(
             }
         } catch (e: Exception) {
             // Corrupt persisted state must not crash the host: fall back to initialState.
-            state.clear(); state.putAll(pkg.initialState)
+            state.clear()
+            state.putAll(pkg.initialState)
         }
     }
 
@@ -131,7 +169,10 @@ class DynamicRuntime(
         }
     }
 
-    fun dispatch(actions: List<ActionSpec>, inputs: Map<String, String> = emptyMap()): List<Effect> {
+    fun dispatch(
+        actions: List<ActionSpec>,
+        inputs: Map<String, String> = emptyMap(),
+    ): List<Effect> {
         if (quarantined) return listOf(Effect.Fault("feature '${pkg.id}' is quarantined after repeated faults"))
         val exec = ExecContext(inputs = inputs)
         val effects = mutableListOf<Effect>()
@@ -145,10 +186,15 @@ class DynamicRuntime(
      * from an agent/host). Returns the tool result: state["result"] if the script set it,
      * else the last host-primitive result, else null.
      */
-    fun invokeTool(name: String, args: Map<String, String> = emptyMap(), inputs: Map<String, String> = emptyMap()): List<Effect> {
+    fun invokeTool(
+        name: String,
+        args: Map<String, String> = emptyMap(),
+        inputs: Map<String, String> = emptyMap(),
+    ): List<Effect> {
         if (quarantined) return listOf(Effect.Fault("feature '${pkg.id}' is quarantined after repeated faults"))
-        val decl = pkg.toolByName(name)
-            ?: return fault("unknown tool '$name'")
+        val decl =
+            pkg.toolByName(name)
+                ?: return fault("unknown tool '$name'")
         if (decl.permission !in pkg.permissions) {
             return fault("tool '$name' requires permission '${decl.permission}' which is not granted to '${pkg.id}'")
         }
@@ -163,7 +209,7 @@ class DynamicRuntime(
 
     private inner class ExecContext(
         val inputs: Map<String, String>,
-        val invokeArgs: Map<String, String> = emptyMap()
+        val invokeArgs: Map<String, String> = emptyMap(),
     ) {
         var steps = 0
         var hostCalls = 0
@@ -180,7 +226,10 @@ class DynamicRuntime(
         return listOf(Effect.Fault(message))
     }
 
-    private fun noteFault(effects: MutableList<Effect>, message: String) {
+    private fun noteFault(
+        effects: MutableList<Effect>,
+        message: String,
+    ) {
         faultCount++
         effects.add(Effect.Fault(message))
         if (faultCount >= MAX_FAULTS && !quarantined) {
@@ -189,7 +238,12 @@ class DynamicRuntime(
         }
     }
 
-    private fun execute(actions: List<ActionSpec>, exec: ExecContext, effects: MutableList<Effect>, inTool: com.almushrea.selfdev.model.ToolDecl?) {
+    private fun execute(
+        actions: List<ActionSpec>,
+        exec: ExecContext,
+        effects: MutableList<Effect>,
+        inTool: com.almushrea.selfdev.model.ToolDecl?,
+    ) {
         for (action in actions) {
             if (quarantined) return
             exec.steps++
@@ -205,7 +259,8 @@ class DynamicRuntime(
                         continue
                     }
                     val v = resolve(action.args["value"], exec)
-                    state[key] = v; exec.mutated = true
+                    state[key] = v
+                    exec.mutated = true
                     effects.add(Effect.StateChanged(key, v))
                 }
                 "append" -> {
@@ -216,13 +271,18 @@ class DynamicRuntime(
                     }
                     val v = resolve(action.args["value"], exec)
                     val cur = state[key]
-                    val next: JsonValue = when (cur) {
-                        null -> JsonArray(listOf(v))
-                        is JsonArray -> JsonArray(cur.items + v)
-                        is JsonString -> JsonString(cur.value + v.toPlainString())
-                        else -> { noteFault(effects, "append on non-collection state '$key'"); continue }
-                    }
-                    state[key] = next; exec.mutated = true
+                    val next: JsonValue =
+                        when (cur) {
+                            null -> JsonArray(listOf(v))
+                            is JsonArray -> JsonArray(cur.items + v)
+                            is JsonString -> JsonString(cur.value + v.toPlainString())
+                            else -> {
+                                noteFault(effects, "append on non-collection state '$key'")
+                                continue
+                            }
+                        }
+                    state[key] = next
+                    exec.mutated = true
                     effects.add(Effect.StateChanged(key, next))
                 }
                 "clear" -> {
@@ -231,7 +291,8 @@ class DynamicRuntime(
                         noteFault(effects, "clear without key")
                         continue
                     }
-                    state.remove(key); exec.mutated = true
+                    state.remove(key)
+                    exec.mutated = true
                     effects.add(Effect.StateChanged(key, JsonNullValue))
                 }
                 "increment" -> {
@@ -243,7 +304,8 @@ class DynamicRuntime(
                     val by = (action.args["by"] as? JsonNumber)?.toDoubleOrNull() ?: 1.0
                     val cur = (state[key] as? JsonNumber)?.toDoubleOrNull() ?: 0.0
                     val nv = JsonNumber(formatNumber(cur + by))
-                    state[key] = nv; exec.mutated = true
+                    state[key] = nv
+                    exec.mutated = true
                     effects.add(Effect.StateChanged(key, nv))
                 }
                 "toast" -> {
@@ -308,59 +370,72 @@ class DynamicRuntime(
                     }
                     val argObj = action.args["args"]?.asObjectOrNull() ?: emptyMap()
                     val into = action.argString("into")
-                    val result = try {
-                        when (prim) {
-                            "files.list" -> host.filesList(
-                                resolve(argObj["path"], exec).toPlainString(),
-                                resolve(argObj["filter"], exec).toPlainString(),
-                                resolve(argObj["sort"] ?: JsonString("asc"), exec).toPlainString()
-                            )
-                            "files.read" -> host.filesRead(resolve(argObj["path"], exec).toPlainString())
-                            "files.write" -> host.filesWrite(
-                                resolve(argObj["path"], exec).toPlainString(),
-                                resolve(argObj["content"], exec).toPlainString()
-                            )
-                            "files.copy" -> host.filesCopy(
-                                resolve(argObj["from"], exec).toPlainString(),
-                                resolve(argObj["to"], exec).toPlainString()
-                            )
-                            "files.move" -> host.filesMove(
-                                resolve(argObj["from"], exec).toPlainString(),
-                                resolve(argObj["to"], exec).toPlainString()
-                            )
-                            "files.delete" -> host.filesDelete(resolve(argObj["path"], exec).toPlainString())
-                            "calc.eval" -> host.calcEval(resolve(argObj["expr"], exec).toPlainString())
-                            "guest.list" -> host.guestFilesList(
-                                resolve(argObj["path"], exec).toPlainString(),
-                                resolve(argObj["filter"], exec).toPlainString(),
-                                resolve(argObj["sort"] ?: JsonString("asc"), exec).toPlainString()
-                            )
-                            "guest.read" -> host.guestFilesRead(resolve(argObj["path"], exec).toPlainString())
-                            "guest.write" -> host.guestFilesWrite(
-                                resolve(argObj["path"], exec).toPlainString(),
-                                resolve(argObj["content"], exec).toPlainString()
-                            )
-                            "guest.copy" -> host.guestFilesCopy(
-                                resolve(argObj["from"], exec).toPlainString(),
-                                resolve(argObj["to"], exec).toPlainString()
-                            )
-                            "guest.move" -> host.guestFilesMove(
-                                resolve(argObj["from"], exec).toPlainString(),
-                                resolve(argObj["to"], exec).toPlainString()
-                            )
-                            "guest.delete" -> host.guestFilesDelete(resolve(argObj["path"], exec).toPlainString())
-                            "device.info" -> host.deviceInfo()
-                            "usb.list" -> host.usbList()
-                            "intent.openApp" -> host.openApp(resolve(argObj["package"], exec).toPlainString())
-                            else -> { noteFault(effects, "unknown host primitive '$prim'"); continue }
+                    val result =
+                        try {
+                            when (prim) {
+                                "files.list" ->
+                                    host.filesList(
+                                        resolve(argObj["path"], exec).toPlainString(),
+                                        resolve(argObj["filter"], exec).toPlainString(),
+                                        resolve(argObj["sort"] ?: JsonString("asc"), exec).toPlainString(),
+                                    )
+                                "files.read" -> host.filesRead(resolve(argObj["path"], exec).toPlainString())
+                                "files.write" ->
+                                    host.filesWrite(
+                                        resolve(argObj["path"], exec).toPlainString(),
+                                        resolve(argObj["content"], exec).toPlainString(),
+                                    )
+                                "files.copy" ->
+                                    host.filesCopy(
+                                        resolve(argObj["from"], exec).toPlainString(),
+                                        resolve(argObj["to"], exec).toPlainString(),
+                                    )
+                                "files.move" ->
+                                    host.filesMove(
+                                        resolve(argObj["from"], exec).toPlainString(),
+                                        resolve(argObj["to"], exec).toPlainString(),
+                                    )
+                                "files.delete" -> host.filesDelete(resolve(argObj["path"], exec).toPlainString())
+                                "calc.eval" -> host.calcEval(resolve(argObj["expr"], exec).toPlainString())
+                                "guest.list" ->
+                                    host.guestFilesList(
+                                        resolve(argObj["path"], exec).toPlainString(),
+                                        resolve(argObj["filter"], exec).toPlainString(),
+                                        resolve(argObj["sort"] ?: JsonString("asc"), exec).toPlainString(),
+                                    )
+                                "guest.read" -> host.guestFilesRead(resolve(argObj["path"], exec).toPlainString())
+                                "guest.write" ->
+                                    host.guestFilesWrite(
+                                        resolve(argObj["path"], exec).toPlainString(),
+                                        resolve(argObj["content"], exec).toPlainString(),
+                                    )
+                                "guest.copy" ->
+                                    host.guestFilesCopy(
+                                        resolve(argObj["from"], exec).toPlainString(),
+                                        resolve(argObj["to"], exec).toPlainString(),
+                                    )
+                                "guest.move" ->
+                                    host.guestFilesMove(
+                                        resolve(argObj["from"], exec).toPlainString(),
+                                        resolve(argObj["to"], exec).toPlainString(),
+                                    )
+                                "guest.delete" -> host.guestFilesDelete(resolve(argObj["path"], exec).toPlainString())
+                                "device.info" -> host.deviceInfo()
+                                "usb.list" -> host.usbList()
+                                "intent.openApp" -> host.openApp(resolve(argObj["package"], exec).toPlainString())
+                                else -> {
+                                    noteFault(effects, "unknown host primitive '$prim'")
+                                    continue
+                                }
+                            }
+                        } catch (e: Exception) {
+                            noteFault(effects, "host primitive '$prim' failed: ${e.message}")
+                            continue
                         }
-                    } catch (e: Exception) {
-                        noteFault(effects, "host primitive '$prim' failed: ${e.message}")
-                        continue
-                    }
                     exec.lastHostResult = result
                     if (into != null) {
-                        state[into] = result; exec.mutated = true
+                        state[into] = result
+                        exec.mutated = true
                         effects.add(Effect.StateChanged(into, result))
                     }
                 }
@@ -369,7 +444,10 @@ class DynamicRuntime(
         }
     }
 
-    private fun resolve(value: JsonValue?, exec: ExecContext): JsonValue {
+    private fun resolve(
+        value: JsonValue?,
+        exec: ExecContext,
+    ): JsonValue {
         if (value == null) return JsonNullValue
         val obj = value.asObjectOrNull()
         if (obj != null && obj.size == 1) {
@@ -403,8 +481,7 @@ class DynamicRuntime(
         const val MAX_HOST_CALLS = 16
         const val MAX_FAULTS = 3
 
-        fun formatNumber(d: Double): String =
-            if (d == d.toLong().toDouble() && d.isFinite()) d.toLong().toString() else d.toString()
+        fun formatNumber(d: Double): String = if (d == d.toLong().toDouble() && d.isFinite()) d.toLong().toString() else d.toString()
     }
 }
 
@@ -431,8 +508,12 @@ object SafeCalc {
 
     private class Parser(private val s: String) {
         var pos = 0
+
         fun atEnd(): Boolean = pos >= s.length
-        fun skipWs() { while (pos < s.length && s[pos].isWhitespace()) pos++ }
+
+        fun skipWs() {
+            while (pos < s.length && s[pos].isWhitespace()) pos++
+        }
 
         fun parseExpr(): Double {
             var v = parseTerm()
@@ -440,8 +521,14 @@ object SafeCalc {
                 skipWs()
                 if (pos >= s.length) return v
                 when (s[pos]) {
-                    '+' -> { pos++; v += parseTerm() }
-                    '-' -> { pos++; v -= parseTerm() }
+                    '+' -> {
+                        pos++
+                        v += parseTerm()
+                    }
+                    '-' -> {
+                        pos++
+                        v -= parseTerm()
+                    }
                     else -> return v
                 }
             }
@@ -453,7 +540,10 @@ object SafeCalc {
                 skipWs()
                 if (pos >= s.length) return v
                 when (s[pos]) {
-                    '*' -> { pos++; v *= parseFactor() }
+                    '*' -> {
+                        pos++
+                        v *= parseFactor()
+                    }
                     '/' -> {
                         pos++
                         val d = parseFactor()
@@ -469,8 +559,14 @@ object SafeCalc {
             skipWs()
             if (pos >= s.length) throw CalcException("unexpected end of expression")
             return when (s[pos]) {
-                '-' -> { pos++; -parseFactor() }
-                '+' -> { pos++; parseFactor() }
+                '-' -> {
+                    pos++
+                    -parseFactor()
+                }
+                '+' -> {
+                    pos++
+                    parseFactor()
+                }
                 '(' -> {
                     pos++
                     val v = parseExpr()

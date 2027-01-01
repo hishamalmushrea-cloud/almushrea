@@ -29,49 +29,54 @@ package com.almushrea.selfdev.termux
  * otherwise PREPARING (dispatched, wrapper not started yet).
  */
 enum class TermuxJobState {
-    PREPARING, RUNNING, DONE, TIMEOUT, CANCELLED
+    PREPARING,
+    RUNNING,
+    DONE,
+    TIMEOUT,
+    CANCELLED,
 }
 
 fun buildTermuxWrapperScript(jobDirPath: String): String {
     require(jobDirPath.matches(Regex("[A-Za-z0-9/._-]+"))) {
         "unsafe job dir path: $jobDirPath"
     }
-    val lines = listOf(
-        "#!/bin/bash",
-        "JOBDIR=\"$jobDirPath\"",
-        "echo \$\$ > \"\$JOBDIR/pid\"",
-        "USE_PGID=0",
-        "if command -v setsid >/dev/null 2>&1; then",
-        "  setsid bash \"\$JOBDIR/command.sh\" > \"\$JOBDIR/stdout\" 2> \"\$JOBDIR/stderr\" &",
-        "  USE_PGID=1",
-        "else",
-        "  bash \"\$JOBDIR/command.sh\" > \"\$JOBDIR/stdout\" 2> \"\$JOBDIR/stderr\" &",
-        "fi",
-        "CMD=\$!",
-        "echo \$CMD > \"\$JOBDIR/cmdpid\"",
-        "alive() {",
-        "  if [ \"\$USE_PGID\" = \"1\" ]; then kill -0 -- -\$CMD 2>/dev/null;",
-        "  else kill -0 \$CMD 2>/dev/null; fi",
-        "}",
-        "kill_group() {",
-        "  if [ \"\$USE_PGID\" = \"1\" ]; then kill -\$1 -- -\$CMD 2>/dev/null;",
-        "  else kill -\$1 \$CMD 2>/dev/null; fi",
-        "}",
-        "while alive; do",
-        "  if [ -e \"\$JOBDIR/cancelled\" ]; then",
-        "    kill_group TERM",
-        "    for i in 1 2 3 4 5 6 7 8 9 10; do",
-        "      alive || break",
-        "      sleep 0.2",
-        "    done",
-        "    if alive; then kill_group KILL; fi",
-        "    break",
-        "  fi",
-        "  sleep 0.2",
-        "done",
-        "wait \$CMD 2>/dev/null",
-        "echo \$? > \"\$JOBDIR/exitcode\""
-    )
+    val lines =
+        listOf(
+            "#!/bin/bash",
+            "JOBDIR=\"$jobDirPath\"",
+            "echo \$\$ > \"\$JOBDIR/pid\"",
+            "USE_PGID=0",
+            "if command -v setsid >/dev/null 2>&1; then",
+            "  setsid bash \"\$JOBDIR/command.sh\" > \"\$JOBDIR/stdout\" 2> \"\$JOBDIR/stderr\" &",
+            "  USE_PGID=1",
+            "else",
+            "  bash \"\$JOBDIR/command.sh\" > \"\$JOBDIR/stdout\" 2> \"\$JOBDIR/stderr\" &",
+            "fi",
+            "CMD=\$!",
+            "echo \$CMD > \"\$JOBDIR/cmdpid\"",
+            "alive() {",
+            "  if [ \"\$USE_PGID\" = \"1\" ]; then kill -0 -- -\$CMD 2>/dev/null;",
+            "  else kill -0 \$CMD 2>/dev/null; fi",
+            "}",
+            "kill_group() {",
+            "  if [ \"\$USE_PGID\" = \"1\" ]; then kill -\$1 -- -\$CMD 2>/dev/null;",
+            "  else kill -\$1 \$CMD 2>/dev/null; fi",
+            "}",
+            "while alive; do",
+            "  if [ -e \"\$JOBDIR/cancelled\" ]; then",
+            "    kill_group TERM",
+            "    for i in 1 2 3 4 5 6 7 8 9 10; do",
+            "      alive || break",
+            "      sleep 0.2",
+            "    done",
+            "    if alive; then kill_group KILL; fi",
+            "    break",
+            "  fi",
+            "  sleep 0.2",
+            "done",
+            "wait \$CMD 2>/dev/null",
+            "echo \$? > \"\$JOBDIR/exitcode\"",
+        )
     return lines.joinToString("\n") + "\n"
 }
 
@@ -80,14 +85,15 @@ fun deriveTermuxJobState(
     pidPresent: Boolean,
     ageMs: Long,
     timeoutMs: Long,
-    cancelled: Boolean
-): TermuxJobState = when {
-    cancelled -> TermuxJobState.CANCELLED
-    exitCode != null -> TermuxJobState.DONE
-    ageMs > timeoutMs -> TermuxJobState.TIMEOUT
-    pidPresent -> TermuxJobState.RUNNING
-    else -> TermuxJobState.PREPARING
-}
+    cancelled: Boolean,
+): TermuxJobState =
+    when {
+        cancelled -> TermuxJobState.CANCELLED
+        exitCode != null -> TermuxJobState.DONE
+        ageMs > timeoutMs -> TermuxJobState.TIMEOUT
+        pidPresent -> TermuxJobState.RUNNING
+        else -> TermuxJobState.PREPARING
+    }
 
 /** Parses `name=present|absent` probe lines into a tool-availability map. */
 fun parseTermuxToolProbe(output: String): Map<String, Boolean> {
@@ -110,7 +116,13 @@ fun buildTermuxProbeCommand(tools: List<String> = DEFAULT_PROBE_TOOLS): String =
         "command -v $tool >/dev/null 2>&1 && echo \"$tool=present\" || echo \"$tool=absent\""
     }
 
-val DEFAULT_PROBE_TOOLS: List<String> = listOf(
-    "termux-usb", "termux-battery-status", "termux-wifi-connectioninfo",
-    "termux-notification-list", "lsusb", "rtl_sdr", "adb"
-)
+val DEFAULT_PROBE_TOOLS: List<String> =
+    listOf(
+        "termux-usb",
+        "termux-battery-status",
+        "termux-wifi-connectioninfo",
+        "termux-notification-list",
+        "lsusb",
+        "rtl_sdr",
+        "adb",
+    )

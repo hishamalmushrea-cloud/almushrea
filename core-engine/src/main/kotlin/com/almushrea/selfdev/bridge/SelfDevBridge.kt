@@ -21,15 +21,38 @@ import java.io.File
  */
 interface SelfDevBridgeStore {
     fun listFeatures(): JsonValue
+
     fun getFeature(featureId: String): JsonValue
+
     fun validatePackage(packageJson: String): JsonValue
-    fun installPackage(packageJson: String, activate: Boolean): JsonValue
-    fun createFromRequest(request: String, autoActivate: Boolean): JsonValue
-    fun activateFeature(featureId: String, version: String?): JsonValue
+
+    fun installPackage(
+        packageJson: String,
+        activate: Boolean,
+    ): JsonValue
+
+    fun createFromRequest(
+        request: String,
+        autoActivate: Boolean,
+    ): JsonValue
+
+    fun activateFeature(
+        featureId: String,
+        version: String?,
+    ): JsonValue
+
     fun disableFeature(featureId: String): JsonValue
+
     fun rollbackFeature(featureId: String): JsonValue
-    fun testFeature(featureId: String, toolName: String?, args: Map<String, String>): JsonValue
+
+    fun testFeature(
+        featureId: String,
+        toolName: String?,
+        args: Map<String, String>,
+    ): JsonValue
+
     fun auditTail(limit: Int): JsonValue
+
     fun prepareSourceWorkspace(): JsonValue
 }
 
@@ -57,7 +80,7 @@ class SelfDevBridge(
     private val isMutationEnabled: () -> Boolean = { true },
     private val pollIntervalMillis: Long = POLL_INTERVAL_MILLIS,
     private val staleAfterMillis: Long = STALE_AFTER_MILLIS,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     val bridgeDir: File = File(workspaceDir, BRIDGE_RELATIVE_PATH)
 
@@ -88,21 +111,27 @@ class SelfDevBridge(
         val pendingDir = File(bridgeDir, "pending")
         val responsesDir = File(bridgeDir, "responses")
         val now = clock()
-        val files = pendingDir.listFiles().orEmpty()
-            .filter { it.extension == "json" }
-            .sortedBy { it.name }
+        val files =
+            pendingDir.listFiles().orEmpty()
+                .filter { it.extension == "json" }
+                .sortedBy { it.name }
         for (file in files) handlePending(file, responsesDir, now)
         pruneStale(pendingDir, now)
         pruneStale(responsesDir, now)
     }
 
-    private fun handlePending(file: File, responsesDir: File, now: Long) {
+    private fun handlePending(
+        file: File,
+        responsesDir: File,
+        now: Long,
+    ) {
         val requestId = file.nameWithoutExtension
-        val request = try {
-            MiniJson.parse(file.readText(Charsets.UTF_8)).asObjectOrNull()
-        } catch (e: Exception) {
-            null
-        }
+        val request =
+            try {
+                MiniJson.parse(file.readText(Charsets.UTF_8)).asObjectOrNull()
+            } catch (e: Exception) {
+                null
+            }
         if (request == null) {
             file.delete()
             writeResponse(responsesDir, requestId, errorResponse("Malformed request"), now)
@@ -112,18 +141,21 @@ class SelfDevBridge(
         if (createdAtMs > 0L && now - createdAtMs > REQUEST_EXPIRES_AFTER_MILLIS) {
             file.delete()
             writeResponse(
-                responsesDir, requestId,
-                errorResponse("Request expired before the app could handle it"), now
+                responsesDir,
+                requestId,
+                errorResponse("Request expired before the app could handle it"),
+                now,
             )
             return
         }
-        val response = try {
-            execute(request)
-        } catch (e: IllegalArgumentException) {
-            errorResponse(e.message ?: "invalid request")
-        } catch (e: Exception) {
-            errorResponse(e.message ?: e.javaClass.simpleName)
-        }
+        val response =
+            try {
+                execute(request)
+            } catch (e: IllegalArgumentException) {
+                errorResponse(e.message ?: "invalid request")
+            } catch (e: Exception) {
+                errorResponse(e.message ?: e.javaClass.simpleName)
+            }
         // Delete before replying: a crash here must never re-run a mutation.
         file.delete()
         writeResponse(responsesDir, requestId, response, now)
@@ -134,57 +166,70 @@ class SelfDevBridge(
         val args = request.obj("args") ?: emptyMap()
         if (op in MUTATING_OPS && !isMutationEnabled()) {
             throw IllegalArgumentException(
-                "Self-Dev agent tools are disabled (toggle them in AndCode Settings → Self-Dev)"
+                "Self-Dev agent tools are disabled (toggle them in AndCode Settings → Self-Dev)",
             )
         }
-        val data: JsonValue = when (op) {
-            "listFeatures" -> store.listFeatures()
-            "getFeature" -> store.getFeature(required(args, "featureId"))
-            "validatePackage" -> store.validatePackage(required(args, "packageJson"))
-            "installPackage" -> store.installPackage(
-                required(args, "packageJson"),
-                args.bool("activate", false)
-            )
-            "createFromRequest" -> store.createFromRequest(
-                required(args, "request"),
-                args.bool("autoActivate", false)
-            )
-            "activateFeature" -> store.activateFeature(
-                required(args, "featureId"),
-                args.str("version")
-            )
-            "disableFeature" -> store.disableFeature(required(args, "featureId"))
-            "rollbackFeature" -> store.rollbackFeature(required(args, "featureId"))
-            "testFeature" -> store.testFeature(
-                required(args, "featureId"),
-                args.str("toolName"),
-                stringArgs(args.obj("toolArgs"))
-            )
-            "auditTail" -> store.auditTail((args["limit"] as? JsonNumber)?.toLongOrNull()?.toInt() ?: 25)
-            "prepareSourceWorkspace" -> store.prepareSourceWorkspace()
-            else -> throw IllegalArgumentException("unknown operation: $op")
-        }
+        val data: JsonValue =
+            when (op) {
+                "listFeatures" -> store.listFeatures()
+                "getFeature" -> store.getFeature(required(args, "featureId"))
+                "validatePackage" -> store.validatePackage(required(args, "packageJson"))
+                "installPackage" ->
+                    store.installPackage(
+                        required(args, "packageJson"),
+                        args.bool("activate", false),
+                    )
+                "createFromRequest" ->
+                    store.createFromRequest(
+                        required(args, "request"),
+                        args.bool("autoActivate", false),
+                    )
+                "activateFeature" ->
+                    store.activateFeature(
+                        required(args, "featureId"),
+                        args.str("version"),
+                    )
+                "disableFeature" -> store.disableFeature(required(args, "featureId"))
+                "rollbackFeature" -> store.rollbackFeature(required(args, "featureId"))
+                "testFeature" ->
+                    store.testFeature(
+                        required(args, "featureId"),
+                        args.str("toolName"),
+                        stringArgs(args.obj("toolArgs")),
+                    )
+                "auditTail" -> store.auditTail((args["limit"] as? JsonNumber)?.toLongOrNull()?.toInt() ?: 25)
+                "prepareSourceWorkspace" -> store.prepareSourceWorkspace()
+                else -> throw IllegalArgumentException("unknown operation: $op")
+            }
         return JsonObject(mapOf("ok" to JsonBool(true), "data" to data))
     }
 
-    private fun required(args: Map<String, JsonValue>, key: String): String =
+    private fun required(
+        args: Map<String, JsonValue>,
+        key: String,
+    ): String =
         args.str(key)?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("$key is required")
 
     private fun stringArgs(obj: Map<String, JsonValue>?): Map<String, String> =
         (obj ?: emptyMap()).entries.associate { (k, v) ->
-            k to when (v) {
-                is JsonString -> v.value
-                is JsonNumber -> v.raw
-                is JsonBool -> v.value.toString()
-                else -> MiniJson.canonical(v)
-            }
+            k to
+                when (v) {
+                    is JsonString -> v.value
+                    is JsonNumber -> v.raw
+                    is JsonBool -> v.value.toString()
+                    else -> MiniJson.canonical(v)
+                }
         }
 
-    private fun errorResponse(message: String): JsonObject =
-        JsonObject(mapOf("ok" to JsonBool(false), "error" to JsonString(message)))
+    private fun errorResponse(message: String): JsonObject = JsonObject(mapOf("ok" to JsonBool(false), "error" to JsonString(message)))
 
-    private fun writeResponse(responsesDir: File, requestId: String, payload: JsonObject, now: Long) {
+    private fun writeResponse(
+        responsesDir: File,
+        requestId: String,
+        payload: JsonObject,
+        now: Long,
+    ) {
         responsesDir.mkdirs()
         val withAt = LinkedHashMap(payload.entries).apply { put("at", JsonNumber(now.toString())) }
         val target = File(responsesDir, "$requestId.json")
@@ -196,10 +241,14 @@ class SelfDevBridge(
         }
     }
 
-    private fun pruneStale(dir: File, now: Long) {
-        val files = dir.listFiles().orEmpty().filter {
-            it.name.endsWith(".json") || it.name.endsWith(".json.tmp")
-        }
+    private fun pruneStale(
+        dir: File,
+        now: Long,
+    ) {
+        val files =
+            dir.listFiles().orEmpty().filter {
+                it.name.endsWith(".json") || it.name.endsWith(".json.tmp")
+            }
         for (file in files) {
             if (now - file.lastModified() > staleAfterMillis) file.delete()
         }
@@ -214,9 +263,15 @@ class SelfDevBridge(
         /** Just past the guest server's 90 s reply timeout (andcode-selfdev-mcp.py). */
         const val REQUEST_EXPIRES_AFTER_MILLIS = 95_000L
 
-        val MUTATING_OPS: Set<String> = setOf(
-            "installPackage", "createFromRequest", "activateFeature",
-            "disableFeature", "rollbackFeature", "testFeature", "prepareSourceWorkspace"
-        )
+        val MUTATING_OPS: Set<String> =
+            setOf(
+                "installPackage",
+                "createFromRequest",
+                "activateFeature",
+                "disableFeature",
+                "rollbackFeature",
+                "testFeature",
+                "prepareSourceWorkspace",
+            )
     }
 }

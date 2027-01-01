@@ -28,8 +28,9 @@ fun usbHexEncode(bytes: ByteArray): String {
  * to a device.
  */
 fun usbHexDecode(hex: String): ByteArray {
-    val cleaned = hex.trim().removePrefix("0x").removePrefix("0X")
-        .filter { !it.isWhitespace() && it != ':' }
+    val cleaned =
+        hex.trim().removePrefix("0x").removePrefix("0X")
+            .filter { !it.isWhitespace() && it != ':' }
     if (cleaned.length % 2 != 0) {
         throw IllegalArgumentException("hex string has odd length (${cleaned.length} chars)")
     }
@@ -55,7 +56,6 @@ fun usbHexDecode(hex: String): ByteArray {
  * MCP handler threads drain.
  */
 class UsbRxBuffer(private val capacityBytes: Int = DEFAULT_CAPACITY) {
-
     init {
         require(capacityBytes > 0) { "capacityBytes must be positive" }
     }
@@ -82,12 +82,13 @@ class UsbRxBuffer(private val capacityBytes: Int = DEFAULT_CAPACITY) {
     }
 
     /** Removes and returns up to [maxBytes] from the front (default: everything). */
-    fun drain(maxBytes: Int = Int.MAX_VALUE): ByteArray = synchronized(lock) {
-        val n = minOf(maxBytes, data.size)
-        val out = data.copyOfRange(0, n)
-        data = data.copyOfRange(n, data.size)
-        out
-    }
+    fun drain(maxBytes: Int = Int.MAX_VALUE): ByteArray =
+        synchronized(lock) {
+            val n = minOf(maxBytes, data.size)
+            val out = data.copyOfRange(0, n)
+            data = data.copyOfRange(n, data.size)
+            out
+        }
 
     fun size(): Int = synchronized(lock) { data.size }
 

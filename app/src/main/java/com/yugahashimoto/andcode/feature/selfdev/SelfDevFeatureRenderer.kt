@@ -47,7 +47,7 @@ fun SelfDevFeatureView(
     pkg: FeaturePackage,
     runtime: DynamicRuntime,
     refreshKey: Int,
-    onChanged: () -> Unit
+    onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -55,12 +55,18 @@ fun SelfDevFeatureView(
         for (effect in effects) {
             when (effect) {
                 is Effect.Toast -> Toast.makeText(context, effect.text, Toast.LENGTH_SHORT).show()
-                is Effect.Fault -> Toast.makeText(
-                    context, "Feature fault: ${effect.message}", Toast.LENGTH_LONG
-                ).show()
-                is Effect.Navigate -> Toast.makeText(
-                    context, "→ ${effect.screen}", Toast.LENGTH_SHORT
-                ).show()
+                is Effect.Fault ->
+                    Toast.makeText(
+                        context,
+                        "Feature fault: ${effect.message}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                is Effect.Navigate ->
+                    Toast.makeText(
+                        context,
+                        "→ ${effect.screen}",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 is Effect.OpenUrl -> {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(effect.url))
                     context.startActivity(intent)
@@ -79,21 +85,24 @@ private fun UiNodeView(
     node: UiNode,
     runtime: DynamicRuntime,
     refreshKey: Int,
-    onEffect: (List<Effect>) -> Unit
+    onEffect: (List<Effect>) -> Unit,
 ) {
     // Touch refreshKey so state mutations re-render bound content.
     val tick = refreshKey
+
     fun dispatch() = onEffect(runtime.dispatch(node.onClick))
 
     when (node.type) {
-        "column" -> Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) { node.children.forEach { UiNodeView(it, runtime, tick, onEffect) } }
+        "column" ->
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) { node.children.forEach { UiNodeView(it, runtime, tick, onEffect) } }
 
-        "row" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            node.children.forEach { UiNodeView(it, runtime, tick, onEffect) }
-        }
+        "row" ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                node.children.forEach { UiNodeView(it, runtime, tick, onEffect) }
+            }
 
         "text" -> UiTextNode(node, runtime)
 
@@ -103,23 +112,26 @@ private fun UiNodeView(
 
         "list" -> UiListNode(node, runtime)
 
-        "card" -> Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                node.children.forEach { UiNodeView(it, runtime, tick, onEffect) }
+        "card" ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    node.children.forEach { UiNodeView(it, runtime, tick, onEffect) }
+                }
             }
-        }
 
         "divider" -> HorizontalDivider()
 
-        "chip" -> AssistChip(
-            onClick = { dispatch() },
-            label = { Text(node.text.orEmpty()) }
-        )
+        "chip" ->
+            AssistChip(
+                onClick = { dispatch() },
+                label = { Text(node.text.orEmpty()) },
+            )
 
-        "icon" -> Text(
-            text = (node.props["name"] as? JsonString)?.value ?: node.text.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium
-        )
+        "icon" ->
+            Text(
+                text = (node.props["name"] as? JsonString)?.value ?: node.text.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+            )
 
         else -> Text(node.text.orEmpty())
     }
@@ -127,31 +139,41 @@ private fun UiNodeView(
 
 /** Static/bound text node: resolves bindState against runtime state. */
 @Composable
-private fun UiTextNode(node: UiNode, runtime: DynamicRuntime) {
+private fun UiTextNode(
+    node: UiNode,
+    runtime: DynamicRuntime,
+) {
     val bindKey = (node.props["bindState"] as? JsonString)?.value
-    val text = if (bindKey != null) {
-        when (val v = runtime.state[bindKey]) {
-            is JsonArray -> v.items.joinToString("\n") { it.toPlainString() }
-            null -> ""
-            else -> v.toPlainString()
+    val text =
+        if (bindKey != null) {
+            when (val v = runtime.state[bindKey]) {
+                is JsonArray -> v.items.joinToString("\n") { it.toPlainString() }
+                null -> ""
+                else -> v.toPlainString()
+            }
+        } else {
+            node.text.orEmpty()
         }
-    } else node.text.orEmpty()
     val bold = (node.props["bold"] as? JsonBool)?.value == true
-    val style = when ((node.props["size"] as? JsonString)?.value) {
-        "title" -> MaterialTheme.typography.headlineSmall
-        "subtitle" -> MaterialTheme.typography.titleMedium
-        else -> MaterialTheme.typography.bodyMedium
-    }
+    val style =
+        when ((node.props["size"] as? JsonString)?.value) {
+            "title" -> MaterialTheme.typography.headlineSmall
+            "subtitle" -> MaterialTheme.typography.titleMedium
+            else -> MaterialTheme.typography.bodyMedium
+        }
     Text(
         text = text,
         style = style,
-        fontWeight = if (bold) FontWeight.Bold else null
+        fontWeight = if (bold) FontWeight.Bold else null,
     )
 }
 
 /** Filled/outlined button node dispatching its onClick actions. */
 @Composable
-private fun UiButtonNode(node: UiNode, onAction: () -> Unit) {
+private fun UiButtonNode(
+    node: UiNode,
+    onAction: () -> Unit,
+) {
     val label = node.text.orEmpty()
     if ((node.props["variant"] as? JsonString)?.value == "outlined") {
         OutlinedButton(onClick = { onAction() }) { Text(label) }
@@ -162,7 +184,10 @@ private fun UiButtonNode(node: UiNode, onAction: () -> Unit) {
 
 /** Text input node mirrored into runtime state under "input:<id>". */
 @Composable
-private fun UiTextFieldNode(node: UiNode, runtime: DynamicRuntime) {
+private fun UiTextFieldNode(
+    node: UiNode,
+    runtime: DynamicRuntime,
+) {
     val fieldId = node.id ?: "field"
     val mirrored = (runtime.state["input:$fieldId"] as? JsonString)?.value ?: ""
     var value by remember(node.id) { mutableStateOf(mirrored) }
@@ -177,24 +202,29 @@ private fun UiTextFieldNode(node: UiNode, runtime: DynamicRuntime) {
                         "set",
                         mapOf(
                             "key" to JsonString("input:$fieldId"),
-                            "value" to JsonString(newValue)
-                        )
-                    )
-                )
+                            "value" to JsonString(newValue),
+                        ),
+                    ),
+                ),
             )
         },
         label = { Text((node.props["hint"] as? JsonString)?.value ?: fieldId) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
 /** Bullet list node bound to a JsonArray state entry. */
 @Composable
-private fun UiListNode(node: UiNode, runtime: DynamicRuntime) {
+private fun UiListNode(
+    node: UiNode,
+    runtime: DynamicRuntime,
+) {
     val itemsKey = (node.props["itemsState"] as? JsonString)?.value
-    val items = ((runtime.state[itemsKey] as? JsonArray)?.items
-        ?.map { it.toPlainString() } ?: emptyList())
+    val items = (
+        (runtime.state[itemsKey] as? JsonArray)?.items
+            ?.map { it.toPlainString() } ?: emptyList()
+    )
     val emptyText = (node.props["emptyText"] as? JsonString)?.value
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         if (items.isEmpty()) {

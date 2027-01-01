@@ -11,7 +11,6 @@ class WorkspaceException(message: String) : Exception(message)
  * view — never the host app's private files or the wider device storage.
  */
 class DevWorkspace(val root: File) {
-
     init {
         root.mkdirs()
     }
@@ -32,11 +31,13 @@ class DevWorkspace(val root: File) {
         return candidate
     }
 
-    fun isInside(relative: String): Boolean = try {
-        resolveInside(relative); true
-    } catch (e: WorkspaceException) {
-        false
-    }
+    fun isInside(relative: String): Boolean =
+        try {
+            resolveInside(relative)
+            true
+        } catch (e: WorkspaceException) {
+            false
+        }
 
     /** Sorted entry names of a directory; directories get a trailing '/'. */
     fun list(relative: String = ""): List<String> {
@@ -49,7 +50,10 @@ class DevWorkspace(val root: File) {
     }
 
     /** Reads a text file with a hard size cap so a feature cannot exhaust memory. */
-    fun readText(relative: String, maxBytes: Int = MAX_READ_BYTES): String {
+    fun readText(
+        relative: String,
+        maxBytes: Int = MAX_READ_BYTES,
+    ): String {
         val f = resolveInside(relative)
         if (!f.exists()) throw WorkspaceException("file does not exist: '$relative'")
         if (!f.isFile) throw WorkspaceException("not a file: '$relative'")
@@ -58,7 +62,10 @@ class DevWorkspace(val root: File) {
     }
 
     /** Writes text atomically (temp file + rename) inside the workspace. */
-    fun writeText(relative: String, content: String) {
+    fun writeText(
+        relative: String,
+        content: String,
+    ) {
         val target = resolveInside(relative)
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp-" + System.nanoTime())
@@ -69,11 +76,12 @@ class DevWorkspace(val root: File) {
         }
     }
 
-    fun exists(relative: String): Boolean = try {
-        resolveInside(relative).exists()
-    } catch (e: WorkspaceException) {
-        false
-    }
+    fun exists(relative: String): Boolean =
+        try {
+            resolveInside(relative).exists()
+        } catch (e: WorkspaceException) {
+            false
+        }
 
     fun delete(relative: String) {
         val f = resolveInside(relative)
@@ -84,19 +92,22 @@ class DevWorkspace(val root: File) {
     /** All files under the workspace, as paths relative to the root (bounded). */
     fun snapshotFiles(maxFiles: Int = 500): List<String> {
         val out = mutableListOf<String>()
+
         fun walk(dir: File) {
             if (out.size >= maxFiles) return
             dir.listFiles()?.sortedBy { it.name }?.forEach { f ->
-                if (f.isDirectory) walk(f)
-                else if (out.size < maxFiles) out.add(f.relativeTo(root).path.replace(File.separatorChar, '/'))
+                if (f.isDirectory) {
+                    walk(f)
+                } else if (out.size < maxFiles) {
+                    out.add(f.relativeTo(root).path.replace(File.separatorChar, '/'))
+                }
             }
         }
         walk(root)
         return out
     }
 
-    fun relativePathOf(file: File): String =
-        file.relativeTo(root).path.replace(File.separatorChar, '/')
+    fun relativePathOf(file: File): String = file.relativeTo(root).path.replace(File.separatorChar, '/')
 
     companion object {
         const val MAX_READ_BYTES = 256 * 1024

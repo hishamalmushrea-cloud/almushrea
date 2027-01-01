@@ -13,7 +13,7 @@ package com.almushrea.selfdev.env
 data class UsbSessionRef(
     val id: String,
     val deviceName: String,
-    val closed: Boolean
+    val closed: Boolean,
 )
 
 /**
@@ -24,7 +24,7 @@ data class UsbSessionRef(
  */
 fun sessionsToInvalidateOnDetach(
     sessions: List<UsbSessionRef>,
-    deviceName: String?
+    deviceName: String?,
 ): List<String> {
     val name = deviceName?.takeIf { it.isNotBlank() } ?: return emptyList()
     return sessions
@@ -48,7 +48,7 @@ const val USB_CLASS_HID_VALUE = 3
 fun rawClaimRefusal(
     attachedDriverId: String?,
     alreadyClaimed: Boolean,
-    interfaceClass: Int
+    interfaceClass: Int,
 ): String? {
     if (alreadyClaimed || attachedDriverId == null) return null
     if (attachedDriverId == "hid" && interfaceClass == USB_CLASS_HID_VALUE) return null
@@ -64,7 +64,10 @@ fun rawClaimRefusal(
  * Flipper frames); the driver tools re-export the same operations safely.
  * Typed internal transfers used by the protocol handlers are unaffected.
  */
-fun rawTransferRefusal(attachedDriverId: String?, tool: String): String? {
+fun rawTransferRefusal(
+    attachedDriverId: String?,
+    tool: String,
+): String? {
     if (attachedDriverId == null) return null
     return "$tool refused while driver $attachedDriverId is attached to this " +
         "session — use the driver's tools, or driver_detach first"

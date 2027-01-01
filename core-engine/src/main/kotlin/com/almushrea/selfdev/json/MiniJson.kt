@@ -12,20 +12,24 @@ package com.almushrea.selfdev.json
 sealed interface JsonValue
 
 data class JsonObject(val entries: Map<String, JsonValue>) : JsonValue
+
 data class JsonArray(val items: List<JsonValue>) : JsonValue
+
 data class JsonString(val value: String) : JsonValue
+
 data class JsonNumber(val raw: String) : JsonValue {
     fun toDoubleOrNull(): Double? = raw.toDoubleOrNull()
+
     fun toLongOrNull(): Long? = raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong()
 }
 
 data class JsonBool(val value: Boolean) : JsonValue
+
 object JsonNull : JsonValue
 
 class JsonParseException(message: String, val position: Int) : Exception("$message (at index $position)")
 
 object MiniJson {
-
     fun parse(text: String): JsonValue {
         val p = Parser(text)
         val v = p.parseValue()
@@ -34,7 +38,11 @@ object MiniJson {
         return v
     }
 
-    fun stringify(value: JsonValue, pretty: Boolean = false, indent: String = "  "): String {
+    fun stringify(
+        value: JsonValue,
+        pretty: Boolean = false,
+        indent: String = "  ",
+    ): String {
         val sb = StringBuilder()
         write(sb, value, pretty, indent, 0, canonical = false)
         return sb.toString()
@@ -47,7 +55,14 @@ object MiniJson {
         return sb.toString()
     }
 
-    private fun write(sb: StringBuilder, v: JsonValue, pretty: Boolean, indent: String, depth: Int, canonical: Boolean) {
+    private fun write(
+        sb: StringBuilder,
+        v: JsonValue,
+        pretty: Boolean,
+        indent: String,
+        depth: Int,
+        canonical: Boolean,
+    ) {
         when (v) {
             is JsonNull -> sb.append("null")
             is JsonBool -> sb.append(if (v.value) "true" else "false")
@@ -61,13 +76,19 @@ object MiniJson {
                 sb.append("[")
                 v.items.forEachIndexed { i, item ->
                     if (i > 0) sb.append(",")
-                    if (pretty) { sb.append("\n"); repeat(depth + 1) {
-                        sb.append(indent) }
+                    if (pretty) {
+                        sb.append("\n")
+                        repeat(depth + 1) {
+                            sb.append(indent)
+                        }
                     }
                     write(sb, item, pretty, indent, depth + 1, canonical)
                 }
-                if (pretty) { sb.append("\n"); repeat(depth) {
-                    sb.append(indent) }
+                if (pretty) {
+                    sb.append("\n")
+                    repeat(depth) {
+                        sb.append(indent)
+                    }
                 }
                 sb.append("]")
             }
@@ -80,22 +101,31 @@ object MiniJson {
                 sb.append("{")
                 keys.forEachIndexed { i, k ->
                     if (i > 0) sb.append(",")
-                    if (pretty) { sb.append("\n"); repeat(depth + 1) {
-                        sb.append(indent) }
+                    if (pretty) {
+                        sb.append("\n")
+                        repeat(depth + 1) {
+                            sb.append(indent)
+                        }
                     }
                     writeString(sb, k)
                     sb.append(if (pretty) ": " else ":")
                     write(sb, v.entries.getValue(k), pretty, indent, depth + 1, canonical)
                 }
-                if (pretty) { sb.append("\n"); repeat(depth) {
-                    sb.append(indent) }
+                if (pretty) {
+                    sb.append("\n")
+                    repeat(depth) {
+                        sb.append(indent)
+                    }
                 }
                 sb.append("}")
             }
         }
     }
 
-    private fun writeString(sb: StringBuilder, s: String) {
+    private fun writeString(
+        sb: StringBuilder,
+        s: String,
+    ) {
         sb.append('"')
         for (c in s) {
             when (c) {
@@ -129,9 +159,18 @@ object MiniJson {
                 '{' -> parseObject()
                 '[' -> parseArray()
                 '"' -> JsonString(parseString())
-                't' -> { expectWord("true"); JsonBool(true) }
-                'f' -> { expectWord("false"); JsonBool(false) }
-                'n' -> { expectWord("null"); JsonNull }
+                't' -> {
+                    expectWord("true")
+                    JsonBool(true)
+                }
+                'f' -> {
+                    expectWord("false")
+                    JsonBool(false)
+                }
+                'n' -> {
+                    expectWord("null")
+                    JsonNull
+                }
                 '-', in '0'..'9' -> parseNumber()
                 else -> throw JsonParseException("Unexpected character '$c'", pos)
             }
@@ -162,7 +201,10 @@ object MiniJson {
                 if (atEnd()) throw JsonParseException("Unterminated object", pos)
                 when (text[pos]) {
                     ',' -> pos++
-                    '}' -> { pos++; return JsonObject(map) }
+                    '}' -> {
+                        pos++
+                        return JsonObject(map)
+                    }
                     else -> throw JsonParseException("Expected ',' or '}' in object", pos)
                 }
             }
@@ -182,7 +224,10 @@ object MiniJson {
                 if (atEnd()) throw JsonParseException("Unterminated array", pos)
                 when (text[pos]) {
                     ',' -> pos++
-                    ']' -> { pos++; return JsonArray(list) }
+                    ']' -> {
+                        pos++
+                        return JsonArray(list)
+                    }
                     else -> throw JsonParseException("Expected ',' or ']' in array", pos)
                 }
             }
@@ -246,21 +291,32 @@ object MiniJson {
 // ---- Convenience accessors used across the engine ----
 
 fun JsonValue?.asObjectOrNull(): Map<String, JsonValue>? = (this as? JsonObject)?.entries
+
 fun JsonValue?.asArrayOrNull(): List<JsonValue>? = (this as? JsonArray)?.items
+
 fun JsonValue?.asStringOrNull(): String? = (this as? JsonString)?.value
 
 fun Map<String, JsonValue>.str(key: String): String? = entriesStr(this, key)
-private fun entriesStr(m: Map<String, JsonValue>, key: String): String? = (m[key] as? JsonString)?.value
+
+private fun entriesStr(
+    m: Map<String, JsonValue>,
+    key: String,
+): String? = (m[key] as? JsonString)?.value
 
 fun Map<String, JsonValue>.obj(key: String): Map<String, JsonValue>? = (this[key] as? JsonObject)?.entries
-fun Map<String, JsonValue>.arr(key: String): List<JsonValue>? = (this[key] as? JsonArray)?.items
-fun Map<String, JsonValue>.bool(key: String, default: Boolean = false): Boolean =
-    (this[key] as? JsonBool)?.value ?: default
 
-fun JsonValue.toPlainString(): String = when (this) {
-    is JsonString -> value
-    is JsonNumber -> raw
-    is JsonBool -> value.toString()
-    is JsonNull -> ""
-    else -> MiniJson.canonical(this)
-}
+fun Map<String, JsonValue>.arr(key: String): List<JsonValue>? = (this[key] as? JsonArray)?.items
+
+fun Map<String, JsonValue>.bool(
+    key: String,
+    default: Boolean = false,
+): Boolean = (this[key] as? JsonBool)?.value ?: default
+
+fun JsonValue.toPlainString(): String =
+    when (this) {
+        is JsonString -> value
+        is JsonNumber -> raw
+        is JsonBool -> value.toString()
+        is JsonNull -> ""
+        else -> MiniJson.canonical(this)
+    }

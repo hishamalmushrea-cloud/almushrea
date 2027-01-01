@@ -40,7 +40,6 @@ import java.util.UUID
  * flipping a toggle (or stopping this service) cuts access instantly.
  */
 class ExternalEnvService : Service() {
-
     private var server: EnvHttpServer? = null
     private var tokenFile: File? = null
 
@@ -53,22 +52,23 @@ class ExternalEnvService : Service() {
 
         val settings = SecureSettingsRepository(applicationContext)
         val audit = AuditLog(File(filesDir, "external-env/audit.log"))
-        val router = EnvRouter(
-            executor = AndroidEnvExecutor(applicationContext),
-            isMasterEnabled = { settings.externalEnvEnabled },
-            isCapabilityEnabled = { capability ->
-                when (capability) {
-                    EnvCapability.ADB -> settings.extEnvAdbEnabled
-                    EnvCapability.USB -> settings.extEnvUsbEnabled
-                    EnvCapability.NETWORK -> settings.extEnvNetworkEnabled
-                    EnvCapability.SSH -> settings.extEnvSshEnabled
-                    EnvCapability.TERMUX -> settings.extEnvTermuxEnabled
-                }
-            },
-            audit = { event, detail ->
-                runCatching { audit.append("external-env", event, detail) }
-            }
-        )
+        val router =
+            EnvRouter(
+                executor = AndroidEnvExecutor(applicationContext),
+                isMasterEnabled = { settings.externalEnvEnabled },
+                isCapabilityEnabled = { capability ->
+                    when (capability) {
+                        EnvCapability.ADB -> settings.extEnvAdbEnabled
+                        EnvCapability.USB -> settings.extEnvUsbEnabled
+                        EnvCapability.NETWORK -> settings.extEnvNetworkEnabled
+                        EnvCapability.SSH -> settings.extEnvSshEnabled
+                        EnvCapability.TERMUX -> settings.extEnvTermuxEnabled
+                    }
+                },
+                audit = { event, detail ->
+                    runCatching { audit.append("external-env", event, detail) }
+                },
+            )
         val token = UUID.randomUUID().toString()
         val httpServer = EnvHttpServer(router, token, EnvHttpServer.PORT)
         server = httpServer
@@ -77,7 +77,11 @@ class ExternalEnvService : Service() {
         runCatching { audit.append("external-env", "service.started", "loopback :${EnvHttpServer.PORT}") }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int = START_STICKY
 
     override fun onDestroy() {
         // USB sessions belong to the bridge's lifetime: stop readers and close
@@ -99,11 +103,11 @@ class ExternalEnvService : Service() {
                     JsonObject(
                         mapOf(
                             "port" to JsonNumber(EnvHttpServer.PORT.toString()),
-                            "token" to JsonString(token)
-                        )
-                    )
+                            "token" to JsonString(token),
+                        ),
+                    ),
                 ),
-                Charsets.UTF_8
+                Charsets.UTF_8,
             )
         }
     }
@@ -114,7 +118,7 @@ class ExternalEnvService : Service() {
             this,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
@@ -134,13 +138,13 @@ class ExternalEnvService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
         } else if (Build.VERSION.SDK_INT >= 29) {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -149,13 +153,14 @@ class ExternalEnvService : Service() {
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "External Environment bridge",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Shows while the device bridge service is running"
-        }
+        val channel =
+            NotificationChannel(
+                CHANNEL_ID,
+                "External Environment bridge",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Shows while the device bridge service is running"
+            }
         manager.createNotificationChannel(channel)
     }
 
@@ -166,10 +171,8 @@ class ExternalEnvService : Service() {
         /** Guest-visible token file (host path inside app-private runtime/workspace). */
         const val TOKEN_RELATIVE_PATH = "runtime/workspace/.and-code/external-env.json"
 
-        fun startIntent(context: Context): Intent =
-            Intent(context, ExternalEnvService::class.java)
+        fun startIntent(context: Context): Intent = Intent(context, ExternalEnvService::class.java)
 
-        fun stopIntent(context: Context): Intent =
-            Intent(context, ExternalEnvService::class.java)
+        fun stopIntent(context: Context): Intent = Intent(context, ExternalEnvService::class.java)
     }
 }

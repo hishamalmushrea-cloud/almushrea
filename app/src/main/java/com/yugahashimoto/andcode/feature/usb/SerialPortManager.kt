@@ -7,7 +7,6 @@ import com.almushrea.selfdev.env.UsbRxBuffer
 import com.almushrea.selfdev.env.parseSerialParams
 import com.almushrea.selfdev.env.usbHexEncode
 import com.almushrea.selfdev.json.JsonArray
-import com.almushrea.selfdev.json.JsonBool
 import com.almushrea.selfdev.json.JsonNumber
 import com.almushrea.selfdev.json.JsonObject
 import com.almushrea.selfdev.json.JsonString
@@ -36,37 +35,38 @@ import java.util.concurrent.ConcurrentHashMap
  * manager owns only the library port itself.
  */
 object SerialPortManager {
-
     internal class AttachedPort(
         val driverLabel: String,
         val sessionId: String,
         val port: UsbSerialPort,
         val ioManager: SerialInputOutputManager,
-        val rxBuffer: UsbRxBuffer
+        val rxBuffer: UsbRxBuffer,
     )
 
     private val ports = ConcurrentHashMap<String, AttachedPort>()
 
     fun listPorts(context: Context): JsonValue {
-        val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
-            ?: throw IllegalArgumentException("UsbManager unavailable on this device")
+        val manager =
+            context.getSystemService(Context.USB_SERVICE) as? UsbManager
+                ?: throw IllegalArgumentException("UsbManager unavailable on this device")
         val probe = UsbSerialProberCompat()
-        val devices = probe.findAllDrivers(manager).map { driver ->
-            JsonObject(
-                linkedMapOf<String, JsonValue>(
-                    "deviceName" to JsonString(driver.device.deviceName ?: ""),
-                    "vendorId" to JsonNumber(driver.device.vendorId.toString()),
-                    "productId" to JsonNumber(driver.device.productId.toString()),
-                    "driver" to JsonString(driver.javaClass.simpleName),
-                    "ports" to JsonNumber(driver.ports.size.toString())
+        val devices =
+            probe.findAllDrivers(manager).map { driver ->
+                JsonObject(
+                    linkedMapOf<String, JsonValue>(
+                        "deviceName" to JsonString(driver.device.deviceName ?: ""),
+                        "vendorId" to JsonNumber(driver.device.vendorId.toString()),
+                        "productId" to JsonNumber(driver.device.productId.toString()),
+                        "driver" to JsonString(driver.javaClass.simpleName),
+                        "ports" to JsonNumber(driver.ports.size.toString()),
+                    ),
                 )
-            )
-        }
+            }
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "count" to JsonNumber(devices.size.toString()),
-                "devices" to JsonArray(devices)
-            )
+                "devices" to JsonArray(devices),
+            ),
         )
     }
 
@@ -75,12 +75,16 @@ object SerialPortManager {
      * IllegalArgumentException with a precise reason on any failure;
      * on failure nothing is registered and no interface stays claimed.
      */
-    internal fun openPort(session: UsbSession, lines: SerialLineParams): AttachedPort {
+    internal fun openPort(
+        session: UsbSession,
+        lines: SerialLineParams,
+    ): AttachedPort {
         checkOpenable(session)
         val driver = resolveSerialDriver(session)
-        val usbPort = requireNotNull(driver.ports.firstOrNull()) {
-            "serial driver exposes no ports for this device"
-        }
+        val usbPort =
+            requireNotNull(driver.ports.firstOrNull()) {
+                "serial driver exposes no ports for this device"
+            }
         openUsbPort(session, usbPort, lines)
         val attached = buildAttachedPort(session, usbPort, driver)
         try {
@@ -117,14 +121,20 @@ object SerialPortManager {
     }
 
     /** Opens the port and applies the line parameters; closes the port on failure. */
-    private fun openUsbPort(session: UsbSession, usbPort: UsbSerialPort, lines: SerialLineParams) {
+    private fun openUsbPort(
+        session: UsbSession,
+        usbPort: UsbSerialPort,
+        lines: SerialLineParams,
+    ) {
         var opened = false
         try {
             usbPort.open(session.connection)
             opened = true
             usbPort.setParameters(
-                lines.baudRate, lines.dataBits,
-                stopBitsConstant(lines.stopBits), parityConstant(lines.parity)
+                lines.baudRate,
+                lines.dataBits,
+                stopBitsConstant(lines.stopBits),
+                parityConstant(lines.parity),
             )
         } catch (e: Exception) {
             if (opened) runCatching { usbPort.close() }
@@ -135,44 +145,58 @@ object SerialPortManager {
 
     /** Builds the IO manager + attachment and registers it for [session]. */
     private fun buildAttachedPort(
-        session: UsbSession, usbPort: UsbSerialPort, driver: UsbSerialDriver
+        session: UsbSession,
+        usbPort: UsbSerialPort,
+        driver: UsbSerialDriver,
     ): AttachedPort {
         val rxBuffer = UsbRxBuffer()
-        val ioManager = SerialInputOutputManager(
-            usbPort,
-            object : SerialInputOutputManager.Listener {
-                override fun onNewData(data: ByteArray) {
-                    rxBuffer.append(data)
-                }
+        val ioManager =
+            SerialInputOutputManager(
+                usbPort,
+                object : SerialInputOutputManager.Listener {
+                    override fun onNewData(data: ByteArray) {
+                        rxBuffer.append(data)
+                    }
 
-                override fun onRunError(e: Exception?) {
-                    onPortError(session.id, "serial IO error: ${e?.message ?: e}")
-                }
-            }
-        )
-        val attached = AttachedPort(
-            driver.javaClass.simpleName, session.id, usbPort, ioManager, rxBuffer
-        )
+                    override fun onRunError(e: Exception?) {
+                        onPortError(session.id, "serial IO error: ${e?.message ?: e}")
+                    }
+                },
+            )
+        val attached =
+            AttachedPort(
+                driver.javaClass.simpleName,
+                session.id,
+                usbPort,
+                ioManager,
+                rxBuffer,
+            )
         ports[session.id] = attached
         return attached
     }
 
-    fun appliedParamsJson(lines: SerialLineParams): JsonObject = JsonObject(
-        linkedMapOf<String, JsonValue>(
-            "baudRate" to JsonNumber(lines.baudRate.toString()),
-            "dataBits" to JsonNumber(lines.dataBits.toString()),
-            "stopBits" to JsonString(lines.stopBits),
-            "parity" to JsonString(lines.parity)
+    fun appliedParamsJson(lines: SerialLineParams): JsonObject =
+        JsonObject(
+            linkedMapOf<String, JsonValue>(
+                "baudRate" to JsonNumber(lines.baudRate.toString()),
+                "dataBits" to JsonNumber(lines.dataBits.toString()),
+                "stopBits" to JsonString(lines.stopBits),
+                "parity" to JsonString(lines.parity),
+            ),
         )
-    )
 
-    fun configure(sessionId: String, params: Map<String, JsonValue>): JsonValue {
+    fun configure(
+        sessionId: String,
+        params: Map<String, JsonValue>,
+    ): JsonValue {
         val attached = attachedOrThrow(sessionId)
         val lines = parseSerialParams(params)
         try {
             attached.port.setParameters(
-                lines.baudRate, lines.dataBits,
-                stopBitsConstant(lines.stopBits), parityConstant(lines.parity)
+                lines.baudRate,
+                lines.dataBits,
+                stopBitsConstant(lines.stopBits),
+                parityConstant(lines.parity),
             )
         } catch (e: IOException) {
             throw IllegalArgumentException("setting serial parameters failed: ${e.message}")
@@ -180,12 +204,16 @@ object SerialPortManager {
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "sessionId" to JsonString(sessionId),
-                "parameters" to appliedParamsJson(lines)
-            )
+                "parameters" to appliedParamsJson(lines),
+            ),
         )
     }
 
-    fun read(sessionId: String, maxBytes: Int, timeoutMs: Int): JsonValue {
+    fun read(
+        sessionId: String,
+        maxBytes: Int,
+        timeoutMs: Int,
+    ): JsonValue {
         val attached = attachedOrThrow(sessionId)
         val data = drainBlocking(attached.rxBuffer, maxBytes, timeoutMs)
         return JsonObject(
@@ -194,22 +222,29 @@ object SerialPortManager {
                 "byteCount" to JsonNumber(data.size.toString()),
                 "dataHex" to JsonString(usbHexEncode(data)),
                 "bufferedBytes" to JsonNumber(attached.rxBuffer.size().toString()),
-                "droppedBytes" to JsonNumber(attached.rxBuffer.droppedBytes.toString())
-            )
+                "droppedBytes" to JsonNumber(attached.rxBuffer.droppedBytes.toString()),
+            ),
         )
     }
 
     /** Byte-level read for protocol clients (Flipper RPC transport). */
-    internal fun readBytesBlocking(sessionId: String, maxBytes: Int, timeoutMs: Int): ByteArray =
-        drainBlocking(attachedOrThrow(sessionId).rxBuffer, maxBytes, timeoutMs)
+    internal fun readBytesBlocking(
+        sessionId: String,
+        maxBytes: Int,
+        timeoutMs: Int,
+    ): ByteArray = drainBlocking(attachedOrThrow(sessionId).rxBuffer, maxBytes, timeoutMs)
 
-    fun write(sessionId: String, data: ByteArray, timeoutMs: Int): JsonValue {
+    fun write(
+        sessionId: String,
+        data: ByteArray,
+        timeoutMs: Int,
+    ): JsonValue {
         val written = writeBytes(sessionId, data, timeoutMs)
         return JsonObject(
             linkedMapOf<String, JsonValue>(
                 "sessionId" to JsonString(sessionId),
-                "bytesWritten" to JsonNumber(written.toString())
-            )
+                "bytesWritten" to JsonNumber(written.toString()),
+            ),
         )
     }
 
@@ -219,7 +254,11 @@ object SerialPortManager {
      * the port is unregistered + closed and a precise error thrown — a
      * disconnected cable must not look like success.
      */
-    internal fun writeBytes(sessionId: String, data: ByteArray, timeoutMs: Int): Int {
+    internal fun writeBytes(
+        sessionId: String,
+        data: ByteArray,
+        timeoutMs: Int,
+    ): Int {
         val attached = attachedOrThrow(sessionId)
         val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(1)
         var sent = 0
@@ -228,7 +267,7 @@ object SerialPortManager {
                 val remainingMs = (deadline - System.currentTimeMillis()).toInt()
                 if (remainingMs <= 0) {
                     throw IOException(
-                        "serial write timed out after $sent/${data.size} bytes"
+                        "serial write timed out after $sent/${data.size} bytes",
                     )
                 }
                 val slice = data.copyOfRange(sent, data.size)
@@ -243,7 +282,7 @@ object SerialPortManager {
             onPortError(sessionId, "serial write failed: ${e.message}")
             throw IllegalArgumentException(
                 "serial write failed after $sent/${data.size} bytes: ${e.message} " +
-                    "(port closed; reopen with serial_open)"
+                    "(port closed; reopen with serial_open)",
             )
         }
         return sent
@@ -257,8 +296,7 @@ object SerialPortManager {
     internal fun isPortOpen(sessionId: String): Boolean = ports.containsKey(sessionId)
 
     /** (driverLabel, portNumber) of the open port, or null when closed. */
-    internal fun portInfo(sessionId: String): Pair<String, Int>? =
-        ports[sessionId]?.let { it.driverLabel to it.port.portNumber }
+    internal fun portInfo(sessionId: String): Pair<String, Int>? = ports[sessionId]?.let { it.driverLabel to it.port.portNumber }
 
     /** Called by [UsbCoreService] when a session closes for any reason. */
     fun onSessionClosed(sessionId: String) {
@@ -272,7 +310,10 @@ object SerialPortManager {
      * conflict gates stop refusing on a phantom driver. Subsequent serial
      * calls fail with a clear "not open" error instead of empty reads.
      */
-    private fun onPortError(sessionId: String, message: String) {
+    private fun onPortError(
+        sessionId: String,
+        message: String,
+    ) {
         val removed = ports.remove(sessionId)
         runCatching { UsbCoreService.sessionOrThrow(sessionId).lastError = message }
         runCatching { UsbDriverManager.invalidate(sessionId, message) }
@@ -289,12 +330,15 @@ object SerialPortManager {
     private fun attachedOrThrow(sessionId: String): AttachedPort =
         ports[sessionId]
             ?: throw IllegalArgumentException(
-                "no serial port open on session $sessionId — serial_open first"
+                "no serial port open on session $sessionId — serial_open first",
             )
-
 }
 
-private fun drainBlocking(buffer: UsbRxBuffer, maxBytes: Int, timeoutMs: Int): ByteArray {
+private fun drainBlocking(
+    buffer: UsbRxBuffer,
+    maxBytes: Int,
+    timeoutMs: Int,
+): ByteArray {
     val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0)
     while (true) {
         if (buffer.size() > 0) return buffer.drain(maxBytes)
@@ -303,20 +347,22 @@ private fun drainBlocking(buffer: UsbRxBuffer, maxBytes: Int, timeoutMs: Int): B
     }
 }
 
-private fun stopBitsConstant(stopBits: String): Int = when (stopBits) {
-    "1" -> UsbSerialPort.STOPBITS_1
-    "1.5" -> UsbSerialPort.STOPBITS_1_5
-    "2" -> UsbSerialPort.STOPBITS_2
-    else -> throw IllegalArgumentException("stopBits must be \"1\", \"1.5\", or \"2\"")
-}
+private fun stopBitsConstant(stopBits: String): Int =
+    when (stopBits) {
+        "1" -> UsbSerialPort.STOPBITS_1
+        "1.5" -> UsbSerialPort.STOPBITS_1_5
+        "2" -> UsbSerialPort.STOPBITS_2
+        else -> throw IllegalArgumentException("stopBits must be \"1\", \"1.5\", or \"2\"")
+    }
 
-private fun parityConstant(parity: String): Int = when (parity.lowercase()) {
-    "none" -> UsbSerialPort.PARITY_NONE
-    "odd" -> UsbSerialPort.PARITY_ODD
-    "even" -> UsbSerialPort.PARITY_EVEN
-    "mark" -> UsbSerialPort.PARITY_MARK
-    "space" -> UsbSerialPort.PARITY_SPACE
-    else -> throw IllegalArgumentException(
-        "parity must be none/odd/even/mark/space"
-    )
-}
+private fun parityConstant(parity: String): Int =
+    when (parity.lowercase()) {
+        "none" -> UsbSerialPort.PARITY_NONE
+        "odd" -> UsbSerialPort.PARITY_ODD
+        "even" -> UsbSerialPort.PARITY_EVEN
+        "mark" -> UsbSerialPort.PARITY_MARK
+        "space" -> UsbSerialPort.PARITY_SPACE
+        else -> throw IllegalArgumentException(
+            "parity must be none/odd/even/mark/space",
+        )
+    }

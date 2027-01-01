@@ -24,19 +24,25 @@ data class HidReportInfo(
     /** Constant padding bits (null/data items with the Constant flag). */
     val inputConstantBits: Int = 0,
     val outputConstantBits: Int = 0,
-    val featureConstantBits: Int = 0
+    val featureConstantBits: Int = 0,
 ) {
     fun inputBytes(): Int = (inputBits + 7) / 8
+
     fun outputBytes(): Int = (outputBits + 7) / 8
+
     fun featureBytes(): Int = (featureBits + 7) / 8
 
     /** Wire length including report-id prefix byte, when ids are in use. */
-    fun wireBytes(kind: String, usesReportIds: Boolean): Int {
-        val bits = when (kind) {
-            "input" -> inputBits + inputConstantBits
-            "output" -> outputBits + outputConstantBits
-            else -> featureBits + featureConstantBits
-        }
+    fun wireBytes(
+        kind: String,
+        usesReportIds: Boolean,
+    ): Int {
+        val bits =
+            when (kind) {
+                "input" -> inputBits + inputConstantBits
+                "output" -> outputBits + outputConstantBits
+                else -> featureBits + featureConstantBits
+            }
         return (bits + 7) / 8 + if (usesReportIds) 1 else 0
     }
 }
@@ -47,7 +53,7 @@ data class ParsedHidDescriptor(
     /** First usage page (e.g. 0x01 generic desktop) seen, if any. */
     val firstUsagePage: Int?,
     /** (usagePage, usage) of the first top-level Collection, if any. */
-    val topLevelUsage: Pair<Int, Int>?
+    val topLevelUsage: Pair<Int, Int>?,
 ) {
     fun report(reportId: Int): HidReportInfo? = reports[reportId]
 }
@@ -66,6 +72,7 @@ fun parseHidReportDescriptor(bytes: ByteArray): ParsedHidDescriptor {
     var currentUsage: Int? = null
 
     val acc = mutableMapOf<Int, MutableList<Int>>() // reportId -> [in, out, feat, inConst, outConst, featConst]
+
     fun bucket(id: Int): MutableList<Int> = acc.getOrPut(id) { MutableList(6) { 0 } }
 
     var i = 0
@@ -80,12 +87,13 @@ fun parseHidReportDescriptor(bytes: ByteArray): ParsedHidDescriptor {
             continue
         }
         val sizeCode = prefix and 0x03
-        val itemSize = when (sizeCode) {
-            0 -> 0
-            1 -> 1
-            2 -> 2
-            else -> 4
-        }
+        val itemSize =
+            when (sizeCode) {
+                0 -> 0
+                1 -> 1
+                2 -> 2
+                else -> 4
+            }
         if (i + 1 + itemSize > bytes.size) break // truncated tail: keep partial results
         val type = (prefix shr 2) and 0x03
         val tag = (prefix shr 4) and 0x0F
@@ -95,67 +103,77 @@ fun parseHidReportDescriptor(bytes: ByteArray): ParsedHidDescriptor {
         }
         val bits = reportSize * reportCount
         when (type) {
-            1 -> when (tag) { // Global
-                0x4 -> globalStack.addLast( // PUSH
-                    listOf(usagePage, reportSize, reportCount, reportId)
-                )
-                0x5 -> { // POP
-                    val saved = if (globalStack.isNotEmpty()) {
-                        globalStack.removeLast()
-                    } else {
-                        null
+            1 ->
+                when (tag) { // Global
+                    0x4 ->
+                        globalStack.addLast( // PUSH
+                            listOf(usagePage, reportSize, reportCount, reportId),
+                        )
+                    0x5 -> { // POP
+                        val saved =
+                            if (globalStack.isNotEmpty()) {
+                                globalStack.removeLast()
+                            } else {
+                                null
+                            }
+                        if (saved != null) {
+                            usagePage = saved[0]
+                            reportSize = saved[1]
+                            reportCount = saved[2]
+                            reportId = saved[3]
+                        }
                     }
-                    if (saved != null) {
-                        usagePage = saved[0]
-                        reportSize = saved[1]
-                        reportCount = saved[2]
-                        reportId = saved[3]
+                    0x0 -> { // Usage Page
+                        usagePage = value
+                        if (firstUsagePage == null) firstUsagePage = value
+                    }
+                    0x7 -> reportSize = value
+                    0x8 -> {
+                        reportId = value
+                        hasReportIds = true
+                    }
+                    0x9 -> reportCount = value
+                }
+            2 ->
+                when (tag) { // Local
+                    0x0 -> currentUsage = value // Usage
+                }
+            0 ->
+                when (tag) { // Main
+                    0x8 -> { // Input
+                        val bucket = bucket(reportId)
+                        if ((value and 0x01) != 0) bucket[3] += bits else bucket[0] += bits
+                    }
+                    0x9 -> { // Output
+                        val bucket = bucket(reportId)
+                        if ((value and 0x01) != 0) bucket[4] += bits else bucket[1] += bits
+                    }
+                    0xB -> { // Feature
+                        val bucket = bucket(reportId)
+                        if ((value and 0x01) != 0) bucket[5] += bits else bucket[2] += bits
+                    }
+                    0xA -> { // Collection
+                        if (!sawCollection) {
+                            sawCollection = true
+                            topLevelUsage = usagePage to (currentUsage ?: 0)
+                        }
                     }
                 }
-                0x0 -> { // Usage Page
-                    usagePage = value
-                    if (firstUsagePage == null) firstUsagePage = value
-                }
-                0x7 -> reportSize = value
-                0x8 -> {
-                    reportId = value
-                    hasReportIds = true
-                }
-                0x9 -> reportCount = value
-            }
-            2 -> when (tag) { // Local
-                0x0 -> currentUsage = value // Usage
-            }
-            0 -> when (tag) { // Main
-                0x8 -> { // Input
-                    val bucket = bucket(reportId)
-                    if ((value and 0x01) != 0) bucket[3] += bits else bucket[0] += bits
-                }
-                0x9 -> { // Output
-                    val bucket = bucket(reportId)
-                    if ((value and 0x01) != 0) bucket[4] += bits else bucket[1] += bits
-                }
-                0xB -> { // Feature
-                    val bucket = bucket(reportId)
-                    if ((value and 0x01) != 0) bucket[5] += bits else bucket[2] += bits
-                }
-                0xA -> { // Collection
-                    if (!sawCollection) {
-                        sawCollection = true
-                        topLevelUsage = usagePage to (currentUsage ?: 0)
-                    }
-                }
-            }
         }
         i += 1 + itemSize
     }
 
-    val reports = acc.mapValues { (id, b) ->
-        HidReportInfo(
-            reportId = id,
-            inputBits = b[0], outputBits = b[1], featureBits = b[2],
-            inputConstantBits = b[3], outputConstantBits = b[4], featureConstantBits = b[5]
-        )
-    }
+    val reports =
+        acc.mapValues { (id, b) ->
+            HidReportInfo(
+                reportId = id,
+                inputBits = b[0],
+                outputBits = b[1],
+                featureBits = b[2],
+                inputConstantBits = b[3],
+                outputConstantBits = b[4],
+                featureConstantBits = b[5],
+            )
+        }
     return ParsedHidDescriptor(reports, hasReportIds, firstUsagePage, topLevelUsage)
 }

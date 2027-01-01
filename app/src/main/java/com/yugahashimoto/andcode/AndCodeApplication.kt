@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import androidx.startup.AppInitializer
+import com.almushrea.selfdev.bridge.SelfDevBridge
 import com.yugahashimoto.andcode.core.api.GitHubApiClient
 import com.yugahashimoto.andcode.core.diagnostics.AnalyticsReporter
 import com.yugahashimoto.andcode.core.diagnostics.CrashLog
@@ -66,9 +67,7 @@ import com.yugahashimoto.andcode.feature.chat.ProcessExitReasons
 import com.yugahashimoto.andcode.feature.schedule.AppScheduleStore
 import com.yugahashimoto.andcode.feature.schedule.ScheduleBridge
 import com.yugahashimoto.andcode.feature.schedule.ScheduleManager
-import com.almushrea.selfdev.bridge.SelfDevBridge
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevStore
-import java.util.concurrent.atomic.AtomicBoolean
 import com.yugahashimoto.andcode.feature.settings.AgentSettingsBridge
 import com.yugahashimoto.andcode.feature.settings.AppAgentSettingsStore
 import com.yugahashimoto.andcode.feature.support.GitHubStarCoordinator
@@ -165,6 +164,7 @@ import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AndCodeApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

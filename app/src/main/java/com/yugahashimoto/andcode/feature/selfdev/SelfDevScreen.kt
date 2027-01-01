@@ -103,18 +103,19 @@ fun SelfDevScreen(
                     IconButton(onClick = callbacks.navigation.onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(padding)
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SelfDevIntroSection(state, callbacks)
 
@@ -131,26 +132,29 @@ fun SelfDevScreen(
 
 /** Intro copy plus the guest-agent permission switches. */
 @Composable
-private fun SelfDevIntroSection(state: SelfDevUiState, callbacks: SelfDevCallbacks) {
+private fun SelfDevIntroSection(
+    state: SelfDevUiState,
+    callbacks: SelfDevCallbacks,
+) {
     Text(
         "Dynamic features live inside this installed AndCode — they are generated, " +
             "validated and activated at runtime with no APK reinstall, and every " +
             "change is audited and reversible. Guest agents (OpenCode, Claude Code, " +
             "Antigravity) can drive the same engine through the and-code-selfdev MCP tools.",
-        style = MaterialTheme.typography.bodyMedium
+        style = MaterialTheme.typography.bodyMedium,
     )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Guest agent tools (MCP bridge)", fontWeight = FontWeight.Bold)
             Text(
                 "Allow OpenCode and other guest agents to install, activate, test, " +
                     "disable and roll back dynamic features.",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         Switch(checked = state.toolsEnabled, onCheckedChange = callbacks.toggles.onToggleTools)
@@ -159,7 +163,7 @@ private fun SelfDevIntroSection(state: SelfDevUiState, callbacks: SelfDevCallbac
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Full agent permissions (unrestricted tier)", fontWeight = FontWeight.Bold)
@@ -167,7 +171,7 @@ private fun SelfDevIntroSection(state: SelfDevUiState, callbacks: SelfDevCallbac
                 "Let guest agents use guest-workspace files, device info, USB " +
                     "enumeration and app launching from dynamic features. Off: " +
                     "features declaring those permissions are refused.",
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         Switch(checked = state.unrestrictedEnabled, onCheckedChange = callbacks.toggles.onToggleUnrestricted)
@@ -180,14 +184,17 @@ private fun SelfDevIntroSection(state: SelfDevUiState, callbacks: SelfDevCallbac
         Text(
             "Copies the app's source to /workspace/andcode-source so OpenCode can " +
                 "read and edit it. Source edits apply only after an APK rebuild + reinstall.",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
 
 /** Installed dynamic features with per-feature actions. */
 @Composable
-private fun SelfDevFeaturesSection(state: SelfDevUiState, callbacks: SelfDevCallbacks) {
+private fun SelfDevFeaturesSection(
+    state: SelfDevUiState,
+    callbacks: SelfDevCallbacks,
+) {
     HorizontalDivider()
     Text("Dynamic features", style = MaterialTheme.typography.titleLarge)
     if (state.features.isEmpty()) {
@@ -197,13 +204,13 @@ private fun SelfDevFeaturesSection(state: SelfDevUiState, callbacks: SelfDevCall
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(row.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                     "${row.id} • active: ${row.activeVersion ?: "—"} • " +
                         "latest: ${row.latestVersion ?: "—"} (${row.latestState})",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (row.activeVersion != null) {
@@ -237,13 +244,13 @@ private fun SelfDevSelectedSection(
         Text(selectedPkg.name, style = MaterialTheme.typography.titleLarge)
         Text(
             "${selectedPkg.id}@${selectedPkg.versionRaw} • coreApi ${selectedPkg.coreApi.raw}",
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
         )
         SelfDevFeatureView(
             pkg = selectedPkg,
             runtime = runtimeFor(selectedPkg),
             refreshKey = state.renderTick,
-            onChanged = callbacks.navigation.onFeatureChanged
+            onChanged = callbacks.navigation.onFeatureChanged,
         )
         OutlinedButton(onClick = { callbacks.navigation.onOpenFeature(null) }) { Text("Close feature") }
     }
@@ -251,20 +258,23 @@ private fun SelfDevSelectedSection(
 
 /** Request studio: prompt field, plan card and execution result. */
 @Composable
-private fun SelfDevStudioSection(state: SelfDevUiState, callbacks: SelfDevCallbacks) {
+private fun SelfDevStudioSection(
+    state: SelfDevUiState,
+    callbacks: SelfDevCallbacks,
+) {
     HorizontalDivider()
     Text("Self-Development Studio", style = MaterialTheme.typography.titleLarge)
     Text(
         "Ask in Arabic or English, e.g. \"أضف مدير ملفات متقدماً مع البحث والفرز والنسخ والنقل\" " +
             "or \"Update Quick Notes: change the title\". Generation is generic: any " +
             "feature the engine DSL can express — not just templates. Requests that " +
-            "need new Android components or permissions are classified REQUIRES_APK."
+            "need new Android components or permissions are classified REQUIRES_APK.",
     )
     OutlinedTextField(
         value = state.request,
         onValueChange = callbacks.studio.onRequestChange,
         label = { Text("Development request") },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = callbacks.studio.onGeneratePlan, enabled = !state.busy) { Text("Generate plan") }
@@ -287,7 +297,7 @@ private fun SelfDevPlanCard(plan: DevelopmentPlan) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 if (plan.classification == PlanClassification.DYNAMIC) {
@@ -295,7 +305,7 @@ private fun SelfDevPlanCard(plan: DevelopmentPlan) {
                 } else {
                     "Plan: REQUIRES NEW APK"
                 },
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
             )
             plan.reasons.forEach { Text("• $it") }
             if (plan.generatedFeatureId != null) {
@@ -318,11 +328,14 @@ private fun SelfDevPlanCard(plan: DevelopmentPlan) {
 
 /** Execution outcome card with the gated activate action. */
 @Composable
-private fun SelfDevExecutionCard(exec: AgentExecution, onActivateExecuted: () -> Unit) {
+private fun SelfDevExecutionCard(
+    exec: AgentExecution,
+    onActivateExecuted: () -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text("Execution", fontWeight = FontWeight.Bold)
             Text("install ok=${exec.install?.ok} ${exec.install?.reason.orEmpty()}")
@@ -338,8 +351,9 @@ private fun SelfDevExecutionCard(exec: AgentExecution, onActivateExecuted: () ->
             exec.activation?.let { Text("activation: $it") }
             val plan = exec.plan
             val installReady = exec.install?.ok == true && !exec.activated
-            val hasGeneratedPackage = plan.generatedFeatureId != null &&
-                plan.generatedVersion != null
+            val hasGeneratedPackage =
+                plan.generatedFeatureId != null &&
+                    plan.generatedVersion != null
             if (installReady && hasGeneratedPackage) {
                 Button(onClick = onActivateExecuted) {
                     Text("Activate (approve listed permissions)")

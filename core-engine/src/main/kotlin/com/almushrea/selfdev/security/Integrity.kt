@@ -43,7 +43,7 @@ data class AuditEntry(
     val event: String,
     val detail: String,
     val prev: String,
-    val hash: String
+    val hash: String,
 )
 
 /**
@@ -55,7 +55,7 @@ data class AuditEntry(
  */
 class AuditLog(
     private val file: File,
-    private val now: () -> Long = { System.currentTimeMillis() }
+    private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     private var lastHash: String = genesisHash()
     private var nextSeq: Long = 1
@@ -71,11 +71,21 @@ class AuditLog(
     }
 
     @Synchronized
-    fun append(actor: String, event: String, detail: String): AuditEntry {
-        val entry = AuditEntry(
-            seq = nextSeq, ts = now(), actor = actor, event = event,
-            detail = detail, prev = lastHash, hash = ""
-        )
+    fun append(
+        actor: String,
+        event: String,
+        detail: String,
+    ): AuditEntry {
+        val entry =
+            AuditEntry(
+                seq = nextSeq,
+                ts = now(),
+                actor = actor,
+                event = event,
+                detail = detail,
+                prev = lastHash,
+                hash = "",
+            )
         val hashed = entry.copy(hash = entryHash(entry))
         file.appendText(MiniJson.stringify(entryToJson(hashed)) + "\n", Charsets.UTF_8)
         lastHash = hashed.hash
@@ -88,11 +98,12 @@ class AuditLog(
         val out = mutableListOf<AuditEntry>()
         file.readLines(Charsets.UTF_8).forEachIndexed { i, line ->
             if (line.isBlank()) return@forEachIndexed
-            val parsed = try {
-                parseEntry(MiniJson.parse(line))
-            } catch (e: Exception) {
-                throw IllegalStateException("audit log line ${i + 1} is corrupt: ${e.message}", e)
-            }
+            val parsed =
+                try {
+                    parseEntry(MiniJson.parse(line))
+                } catch (e: Exception) {
+                    throw IllegalStateException("audit log line ${i + 1} is corrupt: ${e.message}", e)
+                }
             out.add(parsed)
         }
         return out
@@ -116,29 +127,31 @@ class AuditLog(
 
     private fun genesisHash(): String = Sha256.hex("andcode-selfdev-audit-genesis-v1")
 
-    private fun entryToJson(e: AuditEntry): JsonObject = JsonObject(
-        linkedMapOf(
-            "seq" to com.almushrea.selfdev.json.JsonNumber(e.seq.toString()),
-            "ts" to com.almushrea.selfdev.json.JsonNumber(e.ts.toString()),
-            "actor" to JsonString(e.actor),
-            "event" to JsonString(e.event),
-            "detail" to JsonString(e.detail),
-            "prev" to JsonString(e.prev),
-            "hash" to JsonString(e.hash)
+    private fun entryToJson(e: AuditEntry): JsonObject =
+        JsonObject(
+            linkedMapOf(
+                "seq" to com.almushrea.selfdev.json.JsonNumber(e.seq.toString()),
+                "ts" to com.almushrea.selfdev.json.JsonNumber(e.ts.toString()),
+                "actor" to JsonString(e.actor),
+                "event" to JsonString(e.event),
+                "detail" to JsonString(e.detail),
+                "prev" to JsonString(e.prev),
+                "hash" to JsonString(e.hash),
+            ),
         )
-    )
 
     private fun parseEntry(v: JsonValue): AuditEntry {
         val o = v.objEntries()
         return AuditEntry(
-            seq = (o["seq"] as? com.almushrea.selfdev.json.JsonNumber)?.toLongOrNull()
-                ?: throw IllegalStateException("missing seq"),
+            seq =
+                (o["seq"] as? com.almushrea.selfdev.json.JsonNumber)?.toLongOrNull()
+                    ?: throw IllegalStateException("missing seq"),
             ts = (o["ts"] as? com.almushrea.selfdev.json.JsonNumber)?.toLongOrNull() ?: 0L,
             actor = o.str("actor") ?: "",
             event = o.str("event") ?: "",
             detail = o.str("detail") ?: "",
             prev = o.str("prev") ?: "",
-            hash = o.str("hash") ?: ""
+            hash = o.str("hash") ?: "",
         )
     }
 

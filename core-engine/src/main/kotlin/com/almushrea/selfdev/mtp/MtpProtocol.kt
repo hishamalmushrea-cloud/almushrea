@@ -7,14 +7,17 @@ interface MtpTransport {
     fun write(data: ByteArray)
 
     /** Reads up to [count] bytes; may return fewer (short read) at stream end. */
-    fun read(count: Int, timeoutMs: Int): ByteArray
+    fun read(
+        count: Int,
+        timeoutMs: Int,
+    ): ByteArray
 }
 
 /** Transfer failure carrying how many object bytes moved before the failure. */
 class MtpTransferException(
     message: String,
     val bytesTransferred: Long = 0,
-    val objectHandle: Long? = null
+    val objectHandle: Long? = null,
 ) : IllegalArgumentException(message)
 
 /**
@@ -39,7 +42,7 @@ class MtpTransferException(
  */
 class MtpProtocol(
     private val transport: MtpTransport,
-    private val sessionId: Int = 1
+    private val sessionId: Int = 1,
 ) {
     private var tid = 0
 
@@ -54,23 +57,28 @@ class MtpProtocol(
     }
 
     @Synchronized
-    fun storageIds(timeoutMs: Int = 5_000): List<Long> =
-        parseMtpU32List(dataPhase(MtpOp.GET_STORAGE_IDS, ByteArray(0), timeoutMs))
+    fun storageIds(timeoutMs: Int = 5_000): List<Long> = parseMtpU32List(dataPhase(MtpOp.GET_STORAGE_IDS, ByteArray(0), timeoutMs))
 
     @Synchronized
-    fun objectHandles(storageId: Long, timeoutMs: Int = 10_000): List<Long> =
+    fun objectHandles(
+        storageId: Long,
+        timeoutMs: Int = 10_000,
+    ): List<Long> =
         parseMtpU32List(
             dataPhase(
                 MtpOp.GET_OBJECT_HANDLES,
                 mtpU32Payload(storageId.toInt(), 0, 0xFFFFFFFF.toInt()),
-                timeoutMs
-            )
+                timeoutMs,
+            ),
         )
 
     @Synchronized
-    fun objectInfo(handle: Long, timeoutMs: Int = 5_000): MtpObjectInfo =
+    fun objectInfo(
+        handle: Long,
+        timeoutMs: Int = 5_000,
+    ): MtpObjectInfo =
         parseObjectInfo(
-            dataPhase(MtpOp.GET_OBJECT_INFO, mtpU32Payload(handle.toInt()), timeoutMs)
+            dataPhase(MtpOp.GET_OBJECT_INFO, mtpU32Payload(handle.toInt()), timeoutMs),
         )
 
     /**
@@ -84,14 +92,16 @@ class MtpProtocol(
         handle: Long,
         expectedSize: Long? = null,
         timeoutMs: Int = 30_000,
-        sink: (ByteArray) -> Unit
+        sink: (ByteArray) -> Unit,
     ): Long {
         val transactionId = ++tid
         transport.write(
             encodeMtpContainer(
-                MtpContainerType.REQUEST, MtpOp.GET_OBJECT, transactionId,
-                mtpU32Payload(handle.toInt())
-            )
+                MtpContainerType.REQUEST,
+                MtpOp.GET_OBJECT,
+                transactionId,
+                mtpU32Payload(handle.toInt()),
+            ),
         )
         var total = 0L
         try {
@@ -108,7 +118,7 @@ class MtpProtocol(
                                     "MTP pull aborted: device stopped sending data " +
                                         "($total bytes received, $left bytes missing " +
                                         "from current container)",
-                                    bytesTransferred = total
+                                    bytesTransferred = total,
                                 )
                             }
                             sink(chunk)
@@ -122,7 +132,7 @@ class MtpProtocol(
                     }
                     else -> throw MtpTransferException(
                         "unexpected MTP container type ${header.type} during pull",
-                        bytesTransferred = total
+                        bytesTransferred = total,
                     )
                 }
             }
@@ -131,13 +141,13 @@ class MtpProtocol(
         } catch (e: Exception) {
             throw MtpTransferException(
                 "MTP pull failed after $total bytes: ${e.message}",
-                bytesTransferred = total
+                bytesTransferred = total,
             )
         }
         if (expectedSize != null && total != expectedSize) {
             throw MtpTransferException(
                 "MTP pull size mismatch: expected $expectedSize bytes, received $total",
-                bytesTransferred = total
+                bytesTransferred = total,
             )
         }
         return total
@@ -156,7 +166,7 @@ class MtpProtocol(
         filename: String,
         parentObject: Long = 0,
         timeoutMs: Int = 10_000,
-        source: () -> ByteArray?
+        source: () -> ByteArray?,
     ): Long {
         require(size >= 0) { "size must be >= 0" }
         val params = mtpU32Payload(storageId.toInt(), format) + mtpU64Params(size)
@@ -165,22 +175,26 @@ class MtpProtocol(
         val infoTid = ++tid
         transport.write(
             encodeMtpContainer(
-                MtpContainerType.REQUEST, MtpOp.SEND_OBJECT_INFO, infoTid, params
-            )
+                MtpContainerType.REQUEST,
+                MtpOp.SEND_OBJECT_INFO,
+                infoTid,
+                params,
+            ),
         )
         transport.write(
-            encodeMtpContainer(MtpContainerType.DATA, MtpOp.SEND_OBJECT_INFO, infoTid, dataset)
+            encodeMtpContainer(MtpContainerType.DATA, MtpOp.SEND_OBJECT_INFO, infoTid, dataset),
         )
         val infoResponse = readResponse(infoTid, timeoutMs)
-        val handle = parseResponseParams(infoResponse).firstOrNull()
-            ?: throw MtpTransferException(
-                "SendObjectInfo response carried no object handle"
-            )
+        val handle =
+            parseResponseParams(infoResponse).firstOrNull()
+                ?: throw MtpTransferException(
+                    "SendObjectInfo response carried no object handle",
+                )
 
         // Phase 2: SendObject streaming.
         val sendTid = ++tid
         transport.write(
-            encodeMtpContainer(MtpContainerType.REQUEST, MtpOp.SEND_OBJECT, sendTid)
+            encodeMtpContainer(MtpContainerType.REQUEST, MtpOp.SEND_OBJECT, sendTid),
         )
         var sent = 0L
         var overflow = false
@@ -197,8 +211,11 @@ class MtpProtocol(
                 }
                 transport.write(
                     encodeMtpContainer(
-                        MtpContainerType.DATA, MtpOp.SEND_OBJECT, sendTid, chunk
-                    )
+                        MtpContainerType.DATA,
+                        MtpOp.SEND_OBJECT,
+                        sendTid,
+                        chunk,
+                    ),
                 )
                 sent += chunk.size
             }
@@ -211,7 +228,7 @@ class MtpProtocol(
             throw MtpTransferException(
                 "MTP push failed after $sent bytes: ${e.message}",
                 bytesTransferred = sent,
-                objectHandle = handle
+                objectHandle = handle,
             )
         }
         if (overflow || sent != size) {
@@ -220,7 +237,7 @@ class MtpProtocol(
                 "MTP push size mismatch: declared $size bytes, source produced $sent" +
                     if (overflow) " (source exceeded declared size; excess not sent)" else "",
                 bytesTransferred = sent,
-                objectHandle = handle
+                objectHandle = handle,
             )
         }
         val sendResponse = readResponse(sendTid, timeoutMs)
@@ -230,7 +247,7 @@ class MtpProtocol(
             throw MtpTransferException(
                 "MTP push rejected by device after $sent bytes: ${e.message}",
                 bytesTransferred = sent,
-                objectHandle = handle
+                objectHandle = handle,
             )
         }
         return handle
@@ -242,7 +259,10 @@ class MtpProtocol(
      * wrap in runCatching when cleaning up after another failure.
      */
     @Synchronized
-    fun deleteObject(handle: Long, timeoutMs: Int = 5_000) {
+    fun deleteObject(
+        handle: Long,
+        timeoutMs: Int = 5_000,
+    ) {
         transact(MtpOp.DELETE_OBJECT, mtpU32Payload(handle.toInt()), timeoutMs)
     }
 
@@ -251,7 +271,10 @@ class MtpProtocol(
      * every failure. Used after a failed push so an unread response container
      * cannot poison the next operation's header read (transaction mismatch).
      */
-    private fun drainResponseBestEffort(tid: Int, timeoutMs: Int) {
+    private fun drainResponseBestEffort(
+        tid: Int,
+        timeoutMs: Int,
+    ) {
         try {
             readResponse(tid, minOf(timeoutMs, 1_000))
         } catch (_: Exception) {
@@ -261,18 +284,26 @@ class MtpProtocol(
 
     // -- internals ----------------------------------------------------------
 
-    private fun transact(op: Int, payload: ByteArray, timeoutMs: Int) {
+    private fun transact(
+        op: Int,
+        payload: ByteArray,
+        timeoutMs: Int,
+    ) {
         val transactionId = ++tid
         transport.write(
-            encodeMtpContainer(MtpContainerType.REQUEST, op, transactionId, payload)
+            encodeMtpContainer(MtpContainerType.REQUEST, op, transactionId, payload),
         )
         checkResponse(readResponse(transactionId, timeoutMs).header)
     }
 
-    private fun dataPhase(op: Int, payload: ByteArray, timeoutMs: Int): ByteArray {
+    private fun dataPhase(
+        op: Int,
+        payload: ByteArray,
+        timeoutMs: Int,
+    ): ByteArray {
         val transactionId = ++tid
         transport.write(
-            encodeMtpContainer(MtpContainerType.REQUEST, op, transactionId, payload)
+            encodeMtpContainer(MtpContainerType.REQUEST, op, transactionId, payload),
         )
         val collected = ByteArrayOutputStream()
         while (true) {
@@ -284,7 +315,7 @@ class MtpProtocol(
                     if (data.size < header.payloadLength) {
                         throw IllegalArgumentException(
                             "short MTP data phase for op 0x${op.toString(16)}: " +
-                                "${data.size}/${header.payloadLength} bytes"
+                                "${data.size}/${header.payloadLength} bytes",
                         )
                     }
                     collected.write(data)
@@ -294,7 +325,7 @@ class MtpProtocol(
                     return collected.toByteArray()
                 }
                 else -> throw IllegalArgumentException(
-                    "unexpected MTP container type ${header.type} for op 0x${op.toString(16)}"
+                    "unexpected MTP container type ${header.type} for op 0x${op.toString(16)}",
                 )
             }
         }
@@ -302,11 +333,12 @@ class MtpProtocol(
 
     private data class HeaderWithParams(
         val header: MtpContainerHeader,
-        val params: List<Long>
+        val params: List<Long>,
     )
 
     private fun readResponse(
-        expectedTid: Int, timeoutMs: Int
+        expectedTid: Int,
+        timeoutMs: Int,
     ): HeaderWithParams {
         // Iterative (Phase 2.2): some responders interleave empty DATA
         // containers before the RESPONSE; drain them in a loop instead of
@@ -320,14 +352,15 @@ class MtpProtocol(
             }
             if (header.type != MtpContainerType.RESPONSE) {
                 throw IllegalArgumentException(
-                    "expected MTP response container, got type ${header.type}"
+                    "expected MTP response container, got type ${header.type}",
                 )
             }
-            val params = if (header.payloadLength > 0) {
-                parseMtpU32List(readExact(header.payloadLength, timeoutMs))
-            } else {
-                emptyList()
-            }
+            val params =
+                if (header.payloadLength > 0) {
+                    parseMtpU32List(readExact(header.payloadLength, timeoutMs))
+                } else {
+                    emptyList()
+                }
             return HeaderWithParams(header, params)
         }
     }
@@ -338,13 +371,16 @@ class MtpProtocol(
         val bytes = readExact(MtpContainerHeader.HEADER_SIZE, timeoutMs)
         if (bytes.size < MtpContainerHeader.HEADER_SIZE) {
             throw IllegalArgumentException(
-                "short MTP header (${bytes.size} bytes) — device may not be speaking MTP"
+                "short MTP header (${bytes.size} bytes) — device may not be speaking MTP",
             )
         }
         return parseMtpHeader(bytes)
     }
 
-    private fun readExact(count: Int, timeoutMs: Int): ByteArray {
+    private fun readExact(
+        count: Int,
+        timeoutMs: Int,
+    ): ByteArray {
         if (count <= 0) return ByteArray(0)
         val out = ByteArrayOutputStream()
         var remaining = count
@@ -357,7 +393,10 @@ class MtpProtocol(
         return out.toByteArray()
     }
 
-    private fun verifyTid(header: MtpContainerHeader, expectedTid: Int) {
+    private fun verifyTid(
+        header: MtpContainerHeader,
+        expectedTid: Int,
+    ) {
         require(header.transactionId == expectedTid) {
             "MTP transaction mismatch: expected $expectedTid, got ${header.transactionId} " +
                 "(op 0x${header.code.toString(16)})"
@@ -367,13 +406,13 @@ class MtpProtocol(
     private fun checkResponse(header: MtpContainerHeader) {
         if (header.type != MtpContainerType.RESPONSE) {
             throw IllegalArgumentException(
-                "expected MTP response container, got type ${header.type}"
+                "expected MTP response container, got type ${header.type}",
             )
         }
         if (header.code != MtpResponse.OK) {
             throw IllegalArgumentException(
                 "MTP operation 0x${header.code.toString(16)} failed: " +
-                    MtpResponse.name(header.code)
+                    MtpResponse.name(header.code),
             )
         }
     }

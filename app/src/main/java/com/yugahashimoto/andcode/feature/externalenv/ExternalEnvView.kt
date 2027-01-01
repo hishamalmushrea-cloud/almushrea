@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,8 +27,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,8 +41,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.almushrea.selfdev.security.AuditLog
-import com.yugahashimoto.andcode.data.settings.AppPreferencesRepository
 import com.yugahashimoto.andcode.data.settings.AppPreferences
+import com.yugahashimoto.andcode.data.settings.AppPreferencesRepository
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,7 +60,7 @@ import java.util.Locale
 @Composable
 fun ExternalEnvScreen(
     onBack: () -> Unit,
-    preferences: AppPreferencesRepository
+    preferences: AppPreferencesRepository,
 ) {
     val state by preferences.state.collectAsState()
     val context = LocalContext.current
@@ -71,11 +71,12 @@ fun ExternalEnvScreen(
         auditLines = readAuditLines(context)
         hasBtPermission = hasBluetoothPermission(context)
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasBtPermission = granted
-    }
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            hasBtPermission = granted
+        }
 
     LaunchedEffect(Unit) { reloadAudit() }
 
@@ -84,7 +85,8 @@ fun ExternalEnvScreen(
         if (enabled) {
             runCatching {
                 androidx.core.content.ContextCompat.startForegroundService(
-                    context, ExternalEnvService.startIntent(context)
+                    context,
+                    ExternalEnvService.startIntent(context),
                 )
             }
         } else {
@@ -100,16 +102,17 @@ fun ExternalEnvScreen(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
             )
-        }
+        },
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
         ) {
             ExternalEnvIntro()
 
@@ -141,7 +144,7 @@ private fun ExternalEnvIntro() {
             "within it — no per-operation confirmation — and every call " +
             "is recorded in the audit log below. Turning the master " +
             "switch off stops everything immediately.",
-        style = MaterialTheme.typography.bodyMedium
+        style = MaterialTheme.typography.bodyMedium,
     )
     Spacer(Modifier.height(16.dp))
 }
@@ -157,7 +160,7 @@ private fun ExternalEnvToggles(
         title = "External Environment bridge",
         subtitle = "Run the native bridge service (stops when off)",
         checked = state.externalEnvEnabled,
-        onChecked = { onMaster(it) }
+        onChecked = { onMaster(it) },
     )
     CapabilityRow("ADB devices", "adb tools (connect, shell, install, input)", state.extEnvAdbEnabled) {
         preferences.setExtEnvAdbEnabled(it)
@@ -191,7 +194,7 @@ private fun BluetoothPermissionSection(
             "bluetooth_devices needs the 'Devices nearby' permission. " +
                 "ADB/USB/network/SSH tools do not need any extra grant."
         },
-        style = MaterialTheme.typography.bodySmall
+        style = MaterialTheme.typography.bodySmall,
     )
     if (!hasBtPermission) {
         Spacer(Modifier.height(8.dp))
@@ -212,7 +215,7 @@ private fun ExternalEnvAuditSection(
         Text(
             "Audit log",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
         )
         Button(onClick = { onRefresh() }) { Text("Refresh") }
     }
@@ -222,14 +225,14 @@ private fun ExternalEnvAuditSection(
             if (auditLines.isEmpty()) {
                 Text(
                     "No external-environment calls recorded yet.",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
                 )
             } else {
                 auditLines.forEach { line ->
                     Text(
                         line,
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
                     )
                 }
             }
@@ -239,14 +242,15 @@ private fun ExternalEnvAuditSection(
     Text(
         "Every call, approval, denial and refusal is hash-chained in " +
             "external-env/audit.log. The agent cannot bypass or edit this log.",
-        style = MaterialTheme.typography.bodySmall
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 
 /** True when the nearby-devices permission needed by bluetooth_devices is granted. */
 private fun hasBluetoothPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(
-        context, bluetoothPermission(),
+        context,
+        bluetoothPermission(),
     ) == PackageManager.PERMISSION_GRANTED
 
 /** Reads the visible tail of the external-env audit log. */
@@ -255,8 +259,9 @@ private fun readAuditLines(context: Context): List<String> {
     return runCatching {
         if (file.isFile) {
             AuditLog(file).readAll().takeLast(AUDIT_VISIBLE_LINES).map { entry ->
-                val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
-                    .format(Date(entry.ts))
+                val time =
+                    SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                        .format(Date(entry.ts))
                 "$time  ${entry.event}  ${entry.detail}"
             }
         } else {
@@ -264,18 +269,20 @@ private fun readAuditLines(context: Context): List<String> {
         }
     }.getOrDefault(emptyList())
 }
+
 @Composable
 private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onChecked: (Boolean) -> Unit
+    onChecked: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -290,7 +297,7 @@ private fun CapabilityRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onChecked: (Boolean) -> Unit
+    onChecked: (Boolean) -> Unit,
 ) {
     ToggleRow(title, subtitle, checked, onChecked)
 }
