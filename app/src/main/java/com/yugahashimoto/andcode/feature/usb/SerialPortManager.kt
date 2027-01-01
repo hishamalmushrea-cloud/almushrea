@@ -195,9 +195,10 @@ object SerialPortManager {
     }
 
     /**
-     * Writes ALL of [data] (looping over partial library writes) within the
-     * timeout budget. On IOException the port is unregistered + closed and a
-     * precise error thrown — a disconnected cable must not look like success.
+     * Writes ALL of [data] within the timeout budget (the v3 library write
+     * loops internally and throws on failure; see call site). On IOException
+     * the port is unregistered + closed and a precise error thrown — a
+     * disconnected cable must not look like success.
      */
     internal fun writeBytes(sessionId: String, data: ByteArray, timeoutMs: Int): Int {
         val attached = attachedOrThrow(sessionId)
@@ -212,10 +213,12 @@ object SerialPortManager {
                     )
                 }
                 val slice = data.copyOfRange(sent, data.size)
-                val n = attached.port.write(slice, remainingMs)
-                if (n < 0) throw IOException("serial write returned $n")
-                if (n == 0) throw IOException("serial write returned 0 bytes")
-                sent += n
+                // usb-serial-for-android v3.10.0: UsbSerialPort.write returns
+                // Unit — drivers loop internally over bulkTransfer and throw
+                // IOException on failure, so a successful call means every
+                // byte of `slice` was written (no partial count exists).
+                attached.port.write(slice, remainingMs)
+                sent = data.size
             }
         } catch (e: IOException) {
             onPortError(sessionId, "serial write failed: ${e.message}")
