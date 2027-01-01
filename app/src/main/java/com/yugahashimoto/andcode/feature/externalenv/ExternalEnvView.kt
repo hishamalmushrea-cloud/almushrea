@@ -116,12 +116,12 @@ fun ExternalEnvScreen(
             ExternalEnvToggles(
                 state = state,
                 preferences = preferences,
-                onMaster = { applyMaster(it) }
+                onMaster = { applyMaster(it) },
             )
 
             BluetoothPermissionSection(
                 hasBtPermission = hasBtPermission,
-                onGrant = { permissionLauncher.launch(bluetoothPermission()) }
+                onGrant = { permissionLauncher.launch(bluetoothPermission()) },
             )
 
             ExternalEnvAuditSection(auditLines = auditLines, onRefresh = { reloadAudit() })
@@ -151,7 +151,7 @@ private fun ExternalEnvIntro() {
 private fun ExternalEnvToggles(
     state: AppPreferences,
     preferences: AppPreferencesRepository,
-    onMaster: (Boolean) -> Unit
+    onMaster: (Boolean) -> Unit,
 ) {
     ToggleRow(
         title = "External Environment bridge",
@@ -180,7 +180,7 @@ private fun ExternalEnvToggles(
 @Composable
 private fun BluetoothPermissionSection(
     hasBtPermission: Boolean,
-    onGrant: () -> Unit
+    onGrant: () -> Unit,
 ) {
     Spacer(Modifier.height(16.dp))
     Text("Android permissions", style = MaterialTheme.typography.titleMedium)
@@ -205,7 +205,7 @@ private fun BluetoothPermissionSection(
 @Composable
 private fun ExternalEnvAuditSection(
     auditLines: List<String>,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
 ) {
     Spacer(Modifier.height(24.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -246,7 +246,7 @@ private fun ExternalEnvAuditSection(
 /** True when the nearby-devices permission needed by bluetooth_devices is granted. */
 private fun hasBluetoothPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(
-        context, bluetoothPermission()
+        context, bluetoothPermission(),
     ) == PackageManager.PERMISSION_GRANTED
 
 /** Reads the visible tail of the external-env audit log. */

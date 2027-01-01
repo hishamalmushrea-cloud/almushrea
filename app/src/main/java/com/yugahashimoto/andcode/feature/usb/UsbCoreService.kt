@@ -66,11 +66,12 @@ import java.util.concurrent.TimeUnit
  * Device-type knowledge (which VID/PID/class means what) lives in the pure
  * JVM [UsbDriverRegistry] (`:core-engine`), keeping Android types out of the
  * matching policy and letting future protocol handlers register by profile id.
+ *
+ * Single facade over all session transports (56 entry points by design: every
+ * usb_* tool + protocol-client internal lands here). Splitting the hub is a
+ * structural refactor beyond a style pass, so the size rules are acknowledged
+ * here instead of being hidden in the detekt baseline.
  */
-// Single facade over all session transports (56 entry points by design: every
-// usb_* tool + protocol-client internal lands here). Splitting the hub is a
-// structural refactor beyond a style pass, so the size rules are acknowledged
-// here instead of being hidden in the detekt baseline.
 @Suppress("LargeClass", "TooManyFunctions")
 object UsbCoreService {
 

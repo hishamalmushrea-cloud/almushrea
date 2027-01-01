@@ -43,7 +43,7 @@ import com.almushrea.selfdev.runtime.DynamicRuntime
 data class SelfDevNavigationCallbacks(
     val onBack: () -> Unit,
     val onOpenFeature: (String?) -> Unit,
-    val onFeatureChanged: () -> Unit
+    val onFeatureChanged: () -> Unit,
 )
 
 /** Request-studio callbacks for [SelfDevScreen]. */
@@ -52,20 +52,20 @@ data class SelfDevStudioCallbacks(
     val onGeneratePlan: () -> Unit,
     val onExecute: () -> Unit,
     val onActivateExecuted: () -> Unit,
-    val onPrepareSource: () -> Unit
+    val onPrepareSource: () -> Unit,
 )
 
 /** Per-feature management callbacks for [SelfDevScreen]. */
 data class SelfDevFeatureCallbacks(
     val onActivate: (String, String?) -> Unit,
     val onRollback: (String) -> Unit,
-    val onDisable: (String) -> Unit
+    val onDisable: (String) -> Unit,
 )
 
 /** Settings-toggle callbacks for [SelfDevScreen]. */
 data class SelfDevToggleCallbacks(
     val onToggleTools: (Boolean) -> Unit,
-    val onToggleUnrestricted: (Boolean) -> Unit
+    val onToggleUnrestricted: (Boolean) -> Unit,
 )
 
 /** Callbacks the host wires to [SelfDevScreen]; grouped to keep the screen signature small. */
@@ -73,7 +73,7 @@ data class SelfDevCallbacks(
     val navigation: SelfDevNavigationCallbacks,
     val studio: SelfDevStudioCallbacks,
     val featureActions: SelfDevFeatureCallbacks,
-    val toggles: SelfDevToggleCallbacks
+    val toggles: SelfDevToggleCallbacks,
 )
 
 /**
@@ -88,7 +88,7 @@ data class SelfDevCallbacks(
 fun SelfDevScreen(
     state: SelfDevUiState,
     runtimeFor: (FeaturePackage) -> DynamicRuntime,
-    callbacks: SelfDevCallbacks
+    callbacks: SelfDevCallbacks,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
@@ -229,7 +229,7 @@ private fun SelfDevFeaturesSection(state: SelfDevUiState, callbacks: SelfDevCall
 private fun SelfDevSelectedSection(
     state: SelfDevUiState,
     runtimeFor: (FeaturePackage) -> DynamicRuntime,
-    callbacks: SelfDevCallbacks
+    callbacks: SelfDevCallbacks,
 ) {
     val selectedPkg = state.selectedFeatureId?.let { state.activePackages[it] }
     if (selectedPkg != null) {

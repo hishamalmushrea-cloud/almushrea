@@ -115,7 +115,7 @@ fun UsbHubScreen(onBack: () -> Unit) {
                 sessions = sessions,
                 busy = busy,
                 context = context,
-                onAct = ::act
+                onAct = ::act,
             )
 
             UsbSessionsSection(sessions = sessions, busy = busy, onAct = ::act)
@@ -159,7 +159,7 @@ private fun UsbDevicesSection(
     sessions: List<UsbSessionSnapshot>,
     busy: Boolean,
     context: Context,
-    onAct: (() -> Unit) -> Unit
+    onAct: (() -> Unit) -> Unit,
 ) {
     if (!loaded) {
         Text("Scanning USB bus…", style = MaterialTheme.typography.bodySmall)
@@ -175,7 +175,7 @@ private fun UsbDevicesSection(
                 session = sessions.firstOrNull { it.deviceName == device.deviceName },
                 busy = busy,
                 context = context,
-                onAct = onAct
+                onAct = onAct,
             )
         }
     }
@@ -188,7 +188,7 @@ private fun UsbDeviceCard(
     session: UsbSessionSnapshot?,
     busy: Boolean,
     context: Context,
-    onAct: (() -> Unit) -> Unit
+    onAct: (() -> Unit) -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -235,7 +235,7 @@ private fun UsbDeviceCard(
                 session = session,
                 busy = busy,
                 context = context,
-                onAct = onAct
+                onAct = onAct,
             )
         }
     }
@@ -248,7 +248,7 @@ private fun UsbDeviceActions(
     session: UsbSessionSnapshot?,
     busy: Boolean,
     context: Context,
-    onAct: (() -> Unit) -> Unit
+    onAct: (() -> Unit) -> Unit,
 ) {
     Row {
         if (!device.hasPermission) {
@@ -294,7 +294,7 @@ private fun UsbDeviceActions(
 private fun UsbSessionsSection(
     sessions: List<UsbSessionSnapshot>,
     busy: Boolean,
-    onAct: (() -> Unit) -> Unit
+    onAct: (() -> Unit) -> Unit,
 ) {
     Spacer(Modifier.height(20.dp))
     Text("Active sessions (agent-driven)", style = MaterialTheme.typography.titleMedium)
@@ -317,7 +317,7 @@ private fun UsbSessionsSection(
 private fun UsbSessionCard(
     session: UsbSessionSnapshot,
     busy: Boolean,
-    onAct: (() -> Unit) -> Unit
+    onAct: (() -> Unit) -> Unit,
 ) {
     Card(
         modifier = Modifier

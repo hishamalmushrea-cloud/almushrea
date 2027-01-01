@@ -112,7 +112,7 @@ class SelfDevStore(
         if (outcome.ok && pkg != null) {
             registry.activate(
                 id, pkg.versionRaw, actor = "seed",
-                approvedPermissions = pkg.permissions
+                approvedPermissions = pkg.permissions,
             )
         }
     }

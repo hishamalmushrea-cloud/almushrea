@@ -107,9 +107,9 @@ import com.yugahashimoto.andcode.feature.usb.UsbHubScreen
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevCallbacks
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevFeatureCallbacks
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevNavigationCallbacks
+import com.yugahashimoto.andcode.feature.selfdev.SelfDevScreen
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevStudioCallbacks
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevToggleCallbacks
-import com.yugahashimoto.andcode.feature.selfdev.SelfDevScreen
 import com.yugahashimoto.andcode.feature.selfdev.SelfDevViewModel
 import com.yugahashimoto.andcode.feature.archive.listArchivedChats
 import com.yugahashimoto.andcode.feature.assistant.SpeechPermissions

@@ -65,7 +65,7 @@ class NetworkTools(private val context: Context) {
         if (openPorts.isEmpty() && mac == null) return null
         val fields = linkedMapOf<String, JsonValue>(
             "ip" to JsonString(ip),
-            "openPorts" to JsonArray(openPorts.map { JsonNumber(it.toString()) })
+            "openPorts" to JsonArray(openPorts.map { JsonNumber(it.toString()) }),
         )
         if (mac != null) fields["mac"] = JsonString(mac)
         return JsonObject(fields)
