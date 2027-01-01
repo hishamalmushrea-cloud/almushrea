@@ -136,9 +136,18 @@ object FeatureValidator {
 
     private fun validateNode(node: UiNode, depth: Int, counter: IntArray, pkg: FeaturePackage, errors: MutableList<String>) {
         counter[0]++
-        if (depth > MAX_UI_DEPTH) { errors.add("ui depth > $MAX_UI_DEPTH at '${node.type}'"); return }
-        if (counter[0] > MAX_UI_NODES) { errors.add("ui node count > $MAX_UI_NODES"); return }
-        if (node.type !in UI_NODE_TYPES) { errors.add("unknown ui node type '${node.type}'"); return }
+        if (depth > MAX_UI_DEPTH) {
+            errors.add("ui depth > $MAX_UI_DEPTH at '${node.type}'")
+            return
+        }
+        if (counter[0] > MAX_UI_NODES) {
+            errors.add("ui node count > $MAX_UI_NODES")
+            return
+        }
+        if (node.type !in UI_NODE_TYPES) {
+            errors.add("unknown ui node type '${node.type}'")
+            return
+        }
         val allowedProps = UI_NODE_PROPS[node.type] ?: emptySet()
         val badProps = node.props.keys - allowedProps
         if (badProps.isNotEmpty()) errors.add("${node.type} node has disallowed props: ${badProps.joinToString(", ")}")
@@ -153,8 +162,14 @@ object FeatureValidator {
         inTool: com.almushrea.selfdev.model.ToolDecl? = null
     ) {
         counter[1]++
-        if (a.kind == "__invalid__") { errors.add("$where: malformed action (missing 'do')"); return }
-        if (a.kind !in ACTION_KINDS) { errors.add("$where: unknown action kind '${a.kind}'"); return }
+        if (a.kind == "__invalid__") {
+            errors.add("$where: malformed action (missing 'do')")
+            return
+        }
+        if (a.kind !in ACTION_KINDS) {
+            errors.add("$where: unknown action kind '${a.kind}'")
+            return
+        }
         if (a.kind == "host") {
             if (inTool == null) {
                 errors.add("$where: 'host' actions are only allowed inside a declared tool script")

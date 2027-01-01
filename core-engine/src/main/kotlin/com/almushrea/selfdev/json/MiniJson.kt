@@ -54,28 +54,42 @@ object MiniJson {
             is JsonNumber -> sb.append(v.raw)
             is JsonString -> writeString(sb, v.value)
             is JsonArray -> {
-                if (v.items.isEmpty()) { sb.append("[]"); return }
+                if (v.items.isEmpty()) {
+                    sb.append("[]")
+                    return
+                }
                 sb.append("[")
                 v.items.forEachIndexed { i, item ->
                     if (i > 0) sb.append(",")
-                    if (pretty) { sb.append("\n"); repeat(depth + 1) { sb.append(indent) } }
+                    if (pretty) { sb.append("\n"); repeat(depth + 1) {
+                        sb.append(indent) }
+                    }
                     write(sb, item, pretty, indent, depth + 1, canonical)
                 }
-                if (pretty) { sb.append("\n"); repeat(depth) { sb.append(indent) } }
+                if (pretty) { sb.append("\n"); repeat(depth) {
+                    sb.append(indent) }
+                }
                 sb.append("]")
             }
             is JsonObject -> {
-                if (v.entries.isEmpty()) { sb.append("{}"); return }
+                if (v.entries.isEmpty()) {
+                    sb.append("{}")
+                    return
+                }
                 val keys = if (canonical) v.entries.keys.sorted() else v.entries.keys.toList()
                 sb.append("{")
                 keys.forEachIndexed { i, k ->
                     if (i > 0) sb.append(",")
-                    if (pretty) { sb.append("\n"); repeat(depth + 1) { sb.append(indent) } }
+                    if (pretty) { sb.append("\n"); repeat(depth + 1) {
+                        sb.append(indent) }
+                    }
                     writeString(sb, k)
                     sb.append(if (pretty) ": " else ":")
                     write(sb, v.entries.getValue(k), pretty, indent, depth + 1, canonical)
                 }
-                if (pretty) { sb.append("\n"); repeat(depth) { sb.append(indent) } }
+                if (pretty) { sb.append("\n"); repeat(depth) {
+                    sb.append(indent) }
+                }
                 sb.append("}")
             }
         }
@@ -132,7 +146,10 @@ object MiniJson {
             pos++ // {
             val map = LinkedHashMap<String, JsonValue>()
             skipWs()
-            if (!atEnd() && text[pos] == '}') { pos++; return JsonObject(map) }
+            if (!atEnd() && text[pos] == '}') {
+                pos++
+                return JsonObject(map)
+            }
             while (true) {
                 skipWs()
                 if (atEnd() || text[pos] != '"') throw JsonParseException("Expected object key string", pos)
@@ -155,7 +172,10 @@ object MiniJson {
             pos++ // [
             val list = mutableListOf<JsonValue>()
             skipWs()
-            if (!atEnd() && text[pos] == ']') { pos++; return JsonArray(list) }
+            if (!atEnd() && text[pos] == ']') {
+                pos++
+                return JsonArray(list)
+            }
             while (true) {
                 list.add(parseValue())
                 skipWs()

@@ -122,7 +122,10 @@ class DynamicRuntime(
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.writeText(MiniJson.stringify(JsonObject(LinkedHashMap(state))), Charsets.UTF_8)
-            if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
+            if (!tmp.renameTo(f)) {
+                tmp.copyTo(f, overwrite = true)
+                tmp.delete()
+            }
         } catch (e: Exception) {
             // Persistence is best-effort; in-memory state remains authoritative for this session.
         }
@@ -197,14 +200,20 @@ class DynamicRuntime(
             when (action.kind) {
                 "set" -> {
                     val key = action.argString("key")
-                    if (key == null) { noteFault(effects, "set without key"); continue }
+                    if (key == null) {
+                        noteFault(effects, "set without key")
+                        continue
+                    }
                     val v = resolve(action.args["value"], exec)
                     state[key] = v; exec.mutated = true
                     effects.add(Effect.StateChanged(key, v))
                 }
                 "append" -> {
                     val key = action.argString("key")
-                    if (key == null) { noteFault(effects, "append without key"); continue }
+                    if (key == null) {
+                        noteFault(effects, "append without key")
+                        continue
+                    }
                     val v = resolve(action.args["value"], exec)
                     val cur = state[key]
                     val next: JsonValue = when (cur) {
@@ -218,13 +227,19 @@ class DynamicRuntime(
                 }
                 "clear" -> {
                     val key = action.argString("key")
-                    if (key == null) { noteFault(effects, "clear without key"); continue }
+                    if (key == null) {
+                        noteFault(effects, "clear without key")
+                        continue
+                    }
                     state.remove(key); exec.mutated = true
                     effects.add(Effect.StateChanged(key, JsonNullValue))
                 }
                 "increment" -> {
                     val key = action.argString("key")
-                    if (key == null) { noteFault(effects, "increment without key"); continue }
+                    if (key == null) {
+                        noteFault(effects, "increment without key")
+                        continue
+                    }
                     val by = (action.args["by"] as? JsonNumber)?.toDoubleOrNull() ?: 1.0
                     val cur = (state[key] as? JsonNumber)?.toDoubleOrNull() ?: 0.0
                     val nv = JsonNumber(formatNumber(cur + by))
@@ -237,36 +252,60 @@ class DynamicRuntime(
                 }
                 "navigate" -> {
                     val s = action.argString("screen")
-                    if (s == null) { noteFault(effects, "navigate without screen"); continue }
+                    if (s == null) {
+                        noteFault(effects, "navigate without screen")
+                        continue
+                    }
                     currentScreen = s
                     effects.add(Effect.Navigate(s))
                 }
                 "openUrl" -> {
                     val u = resolve(action.args["url"], exec).toPlainString()
-                    if ("net.openUrl" !in pkg.permissions) { noteFault(effects, "openUrl without net.openUrl permission"); continue }
-                    if (!u.startsWith("https://")) { noteFault(effects, "openUrl blocked: only https:// is allowed"); continue }
+                    if ("net.openUrl" !in pkg.permissions) {
+                        noteFault(effects, "openUrl without net.openUrl permission")
+                        continue
+                    }
+                    if (!u.startsWith("https://")) {
+                        noteFault(effects, "openUrl blocked: only https:// is allowed")
+                        continue
+                    }
                     effects.add(Effect.OpenUrl(u))
                 }
                 "tool" -> {
                     val n = action.argString("name")
-                    if (n == null) { noteFault(effects, "tool without name"); continue }
-                    if (inTool != null) { noteFault(effects, "tool scripts may not call other tools"); continue }
+                    if (n == null) {
+                        noteFault(effects, "tool without name")
+                        continue
+                    }
+                    if (inTool != null) {
+                        noteFault(effects, "tool scripts may not call other tools")
+                        continue
+                    }
                     val argObj = action.args["args"]?.asObjectOrNull() ?: emptyMap()
                     val resolvedArgs = argObj.entries.associate { (k, v) -> k to resolve(v, exec).toPlainString() }
                     val subEffects = invokeTool(n, resolvedArgs, exec.inputs)
                     effects.addAll(subEffects)
                 }
                 "host" -> {
-                    if (inTool == null) { noteFault(effects, "host action outside a tool script"); continue }
+                    if (inTool == null) {
+                        noteFault(effects, "host action outside a tool script")
+                        continue
+                    }
                     val prim = action.argString("name")
-                    if (prim == null) { noteFault(effects, "host without name"); continue }
+                    if (prim == null) {
+                        noteFault(effects, "host without name")
+                        continue
+                    }
                     // Defense in depth: primitive permission must equal the tool's declared permission.
                     if (com.almushrea.selfdev.model.HOST_PRIMITIVES[prim] != inTool.permission) {
                         noteFault(effects, "host primitive '$prim' exceeds tool '${inTool.name}' permission '${inTool.permission}'")
                         continue
                     }
                     exec.hostCalls++
-                    if (exec.hostCalls > MAX_HOST_CALLS) { noteFault(effects, "host-call budget exceeded"); return }
+                    if (exec.hostCalls > MAX_HOST_CALLS) {
+                        noteFault(effects, "host-call budget exceeded")
+                        return
+                    }
                     val argObj = action.args["args"]?.asObjectOrNull() ?: emptyMap()
                     val into = action.argString("into")
                     val result = try {

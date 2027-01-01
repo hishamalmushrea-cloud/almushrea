@@ -337,6 +337,8 @@ object ClaudeCodeInstaller {
         append: Boolean = false,
     ): Int {
         val prootTmp = File(runtimeDirectory, "proot-tmp").apply { mkdirs() }
+        // Deliberately not a login shell: /etc/profile.d narrows PATH to the OpenCode
+        // set, and apk would then be unreachable.
         val process =
             ProcessBuilder(
                 listOf(
@@ -356,8 +358,6 @@ object ClaudeCodeInstaller {
                     "/system",
                     "-w",
                     "/root",
-                    // Deliberately not a login shell: /etc/profile.d narrows PATH to the OpenCode
-                    // set, and apk would then be unreachable.
                     "/bin/sh",
                     "-c",
                     script,
@@ -412,17 +412,19 @@ object ClaudeCodeInstaller {
         val showHead = text.length > head.length + tail.length
         // apk's `N errors; <size> in <n> packages` summary says nothing about what went wrong, so it
         // is the headline only when the log holds no message that does.
-        val primary =
-            errors.lineSequence().firstOrNull { !APK_ERROR_SUMMARY_PATTERN.containsMatchIn(it) }
-                ?: errors.lineSequence().firstOrNull()
-                ?: tail.lineSequence().map(String::trim).firstOrNull { it.isNotBlank() }.orEmpty()
+        var primary = errors.lineSequence().firstOrNull { !APK_ERROR_SUMMARY_PATTERN.containsMatchIn(it) }
+        if (primary == null) primary = errors.lineSequence().firstOrNull()
+        if (primary == null) {
+            primary = tail.lineSequence().map(String::trim).firstOrNull { it.isNotBlank() }
+        }
+        val primaryText = primary.orEmpty()
         return buildString {
             append("Claude Code ")
             append(operation)
             append(" failed (exit ")
             append(exitCode)
             append("): ")
-            append(primary)
+            append(primaryText)
             // On its own line right after the primary error: the errors block and the log head and
             // tail that follow run to thousands of characters, and a hint buried under them is
             // never read (issue #290).
