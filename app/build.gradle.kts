@@ -352,6 +352,10 @@ dependencies {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
     }
     implementation("com.hierynomus:sshj:0.39.0")
+    // sun.security.x509 stubs (certificate generation for the ADB keypair in
+    // AdbBridge) — not present in android.jar at compile time; this is the
+    // companion artifact the libadb-android README prescribes.
+    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
 
     // Core Android
     implementation("androidx.core:core-ktx:1.15.0")
