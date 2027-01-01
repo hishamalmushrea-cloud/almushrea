@@ -328,6 +328,14 @@ tasks.matching { it.name.contains("Fdroid") && it.name.contains("ArtProfile") }.
     enabled = false
 }
 
+// External Environment bridge: libadb-android resolves bcprov-jdk18on while
+// sshj resolves bcprov-jdk15to18 — identical org.bouncycastle classes, which
+// fails the duplicate-classes check. Keep only sshj's newer jdk15to18 (1.81)
+// on every classpath of this module.
+configurations.configureEach {
+    exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
+}
+
 dependencies {
     // Self-development dynamic feature engine (pure Kotlin/JVM, zero dependencies):
     // feature registry, sandbox runtime, validator and the guest-agent bridge live
