@@ -1,0 +1,86 @@
+{
+  "id": "notes-quick",
+  "name": "Quick Notes",
+  "version": "1.0.0",
+  "coreApi": ">=1.0.0,<2.0.0",
+  "description": "Capture and list short notes. State persists on disk between restarts.",
+  "permissions": [
+    "ui.render",
+    "state.persist"
+  ],
+  "tools": [],
+  "initialState": {
+    "notes": [],
+    "input:noteText": ""
+  },
+  "ui": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "text": "Quick Notes",
+        "props": {
+          "size": "title",
+          "bold": true
+        }
+      },
+      {
+        "type": "textField",
+        "id": "noteText",
+        "props": {
+          "hint": "Write a note..."
+        }
+      },
+      {
+        "type": "row",
+        "children": [
+          {
+            "type": "button",
+            "text": "Add note",
+            "onClick": [
+              {
+                "do": "append",
+                "key": "notes",
+                "value": {
+                  "$input": "noteText"
+                }
+              },
+              {
+                "do": "set",
+                "key": "input:noteText",
+                "value": ""
+              },
+              {
+                "do": "toast",
+                "text": "Note added"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "text": "Clear all",
+            "onClick": [
+              {
+                "do": "clear",
+                "key": "notes"
+              },
+              {
+                "do": "toast",
+                "text": "Notes cleared"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "id": "notesList",
+        "props": {
+          "itemsState": "notes",
+          "emptyText": "No notes yet."
+        }
+      }
+    ]
+  },
+  "checksum": "d8ad0a8fc25782fdaae58522dfcd72f2d442a0d4e699cd5553e5378d79f97e33"
+}
