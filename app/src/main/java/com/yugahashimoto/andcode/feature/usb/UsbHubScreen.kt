@@ -108,7 +108,7 @@ fun UsbHubScreen(onBack: () -> Unit) {
         ) {
             UsbHubIntro()
 
-            UsbDevicesHeader(busy = busy, onRefresh = { act { } })
+            UsbDevicesHeader(busy = busy, onRefresh = { refresh() })
             Spacer(Modifier.height(8.dp))
             UsbDevicesSection(
                 loaded = loaded,
